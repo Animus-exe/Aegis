@@ -107,6 +107,17 @@ func (p *aiProvider) reviewIncident(ctx context.Context, e incidentEvidence) (in
 	return parseIncidentResponse(body, e)
 }
 
+// A disconnected node must not claim an investigation lease on behalf of
+// other nodes. The reservation checks again before dispatch.
+func (m *aiMonitor) canInvestigate() bool {
+	if m == nil || !m.cfg.ReviewIncidents {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.provider != nil
+}
+
 // Called only by the incident engine's worker. It has no traffic admission
 // capability and never writes its recommendations to the traffic cache.
 func (m *aiMonitor) investigate(ctx context.Context, e incidentEvidence) (incidentAdvice, error) {
@@ -130,11 +141,13 @@ func (m *aiMonitor) investigate(ctx context.Context, e incidentEvidence) (incide
 	}
 	call, cancel := context.WithTimeout(ctx, aiJobLifetime)
 	defer cancel()
-	a, err := m.provider.withModel(m.cfg.IncidentModel).reviewIncident(call, e)
+	a, err := m.advisory.withModel(m.cfg.IncidentModel).reviewIncident(call, e)
 	if call.Err() != nil {
 		a, err = incidentAdvice{}, call.Err()
 	}
-	m.finishAdvisory(incidentAgent, time.Now(), err)
+	if !m.finishAdvisory(incidentAgent, time.Now(), err) {
+		return incidentAdvice{}, errAgentPaused
+	}
 	return a, err
 }
 
@@ -206,6 +219,9 @@ func (m *aiMonitor) reserveAdvisory(role int, now time.Time) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	a := &m.agents[role]
+	if m.provider == nil {
+		return a.skip("paused")
+	}
 	if m.repository || m.investigating || len(m.running) >= aiConcurrency || len(m.jobs) != 0 {
 		return a.skip("busy")
 	}
@@ -214,15 +230,23 @@ func (m *aiMonitor) reserveAdvisory(role int, now time.Time) string {
 	}
 	a.Calls++
 	a.Active = 1
+	// Only the holder of this slot uses this snapshot. A credential
+	// change cannot reassign it while the review is in progress.
+	m.advisory = m.provider
 	m.repository = role == repositoryAgent
 	m.investigating = role == incidentAgent
 	return ""
 }
 
-func (m *aiMonitor) finishAdvisory(role int, now time.Time, err error) {
+func (m *aiMonitor) finishAdvisory(role int, now time.Time, err error) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.repository, m.investigating = false, false
+	current := m.advisory == nil || m.advisory == m.provider
+	m.advisory = nil
+	if !current {
+		err = context.Canceled
+	}
 	outcome := "reviewed"
 	switch err {
 	case nil:
@@ -238,4 +262,5 @@ func (m *aiMonitor) finishAdvisory(role int, now time.Time, err error) {
 	m.agents[role].Active = 0
 	m.agents[role].finish(outcome, err)
 	m.notify()
+	return current
 }

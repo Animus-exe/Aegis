@@ -4,10 +4,11 @@ set -euo pipefail
 set +x
 umask 077
 
-version=0.19.0
+version=0.20.0
 base_url="https://github.com/Animus-exe/Aegis/releases/download/v$version"
 source_build=false
 preview=false
+file_key=false
 
 die() { printf 'Aegis: %s\n' "$*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null || die "Install $1 first."; }
@@ -22,11 +23,15 @@ for arg in "$@"; do
     case $arg in
         --from-source) source_build=true ;;
         --preview) preview=true ;;
+        --file-key) file_key=true ;;
         --help|-h)
             cat <<'HELP'
-bash install.sh [--from-source] [--preview]
+bash install.sh [--from-source] [--preview] [--file-key]
   Install Aegis on a fresh Linux host with systemd, sudo and an existing HTTPS Nginx site.
   Requires an app that already handles its own access control.
+  By default, connect OpenAI, Claude or DeepSeek later in the private dashboard.
+  --file-key     Configure the provider here and keep the key in /etc/aegis/ai.key.
+                 Use this option for custom compatible endpoints.
   --from-source  Build the local checkout using Go instead of downloading the Linux package.
   --preview      Generate and print settings without asking for a key or making system changes.
 HELP
@@ -36,7 +41,7 @@ HELP
 done
 
 if ! "$preview" || ! "$source_build"; then
-    [[ $(uname -s) == Linux ]] || die 'Linux is required. Use --from-source --preview to inspect settings on macOS.'
+    [[ $(uname -s) == Linux ]] || die 'Linux is required. Use --from-source --preview to inspect settings locally.'
 fi
 if ! "$preview"; then
     (( EUID != 0 )) || die 'Run as a regular user. The installer requests sudo only for system changes and checks.'
@@ -61,10 +66,10 @@ else
     case $(uname -m) in
         x86_64|amd64)
             arch=amd64
-            digest=b3d1d6f9d5a387ad8040bf4706eaaf5747bc817fb35244e6f7ca689f732bfc8d ;;
+            digest=61d7cf2ddad4a75061278c7e82bb81038421ff8fc07974a3eaefd4567b84ff78 ;;
         aarch64|arm64)
             arch=arm64
-            digest=9f54aee071d926fada581f6d851fd6f61d93b25d7a1a2bda26714f109fe21988 ;;
+            digest=dfdf914b078f15f8e499adce02a7d0b752712f84ceb30b472801b685bc8ca513 ;;
         *) die 'Available Linux downloads support x86-64 and ARM64.' ;;
     esac
     package="aegis-$version-linux-$arch"
@@ -85,16 +90,26 @@ public=$(ask 'Public site (e.g. https://shop.example.org):')
 [[ -n $public ]] || die 'Enter the public HTTPS site.'
 [[ $public == *://* ]] || public="https://$public"
 origin=$(ask 'Private application URL [http://127.0.0.1:8080]:' http://127.0.0.1:8080)
-provider=$(ask 'AI provider (openai, anthropic, deepseek, compatible) [openai]:' openai)
-case $provider in openai|anthropic|deepseek|compatible) ;; *) die 'Unsupported provider.' ;; esac
-model=$(ask 'Model ID from your provider account:')
 args=(--init-autonomous --public "$public" --upstream "$origin" --app-auth
-      --provider "$provider" --model "$model" --dashboard-token /etc/aegis/dashboard.token)
-if [[ $provider == compatible ]]; then
-    endpoint=$(ask 'Trusted HTTPS endpoint ending in /chat/completions:')
-    args+=(--endpoint "$endpoint")
+      --dashboard-token /etc/aegis/dashboard.token)
+if "$file_key"; then
+    provider=$(ask 'AI provider (openai, claude, deepseek, compatible) [openai]:' openai)
+    case $provider in
+        claude) provider=anthropic ;;
+        openai|anthropic|deepseek|compatible) ;;
+        *) die 'Unsupported provider.' ;;
+    esac
+    model=$(ask 'Model ID from your provider account:')
+    args+=(--provider "$provider" --model "$model")
+    if [[ $provider == compatible ]]; then
+        endpoint=$(ask 'Trusted HTTPS endpoint ending in /chat/completions:')
+        args+=(--endpoint "$endpoint")
+    fi
+else
+    printf 'Local rules work without a key. Connect OpenAI, Claude or DeepSeek in the private dashboard later.\n' >&2
+    args+=(--dashboard-file /var/lib/aegis/provider.json)
 fi
-action=$(ask 'AI action (throttle or observe) [throttle]:' throttle)
+action=$(ask 'AI action once connected (throttle or observe) [throttle]:' throttle)
 case $action in
     throttle) ;;
     observe) args+=(--observe) ;;
@@ -107,7 +122,10 @@ if "$preview"; then
 fi
 
 printf '\n%s → Aegis on 127.0.0.1:8787 → %s\n' "$public" "$origin" >&2
-printf 'AI: %s / %s (%s). Dashboard: 127.0.0.1:8788. Local rules enforce in either mode.\n' "$provider" "$model" "$action" >&2
+if "$file_key"; then
+    printf 'File-managed provider: %s / %s.\n' "$provider" "$model" >&2
+fi
+printf 'AI action once connected: %s. Private dashboard: 127.0.0.1:8788.\n' "$action" >&2
 cat >&2 <<'NOTICE'
 The app must already enforce login and permissions on every sensitive route.
 Eligible reviews send numeric summaries to your provider and can incur charges.
@@ -122,12 +140,16 @@ for path in /opt/aegis /etc/aegis /var/lib/aegis "$unit" /lib/systemd/system/aeg
     if sudo test -e "$path" || sudo test -L "$path"; then die "Existing $path. Use the manual guide to upgrade."; fi
 done
 
-unset api_key
-printf 'Provider API key (hidden): ' >&2
-IFS= read -rs api_key || die 'Failed to read key.'
-printf '\n' >&2
-printf '%s\n' "$api_key" | "$bin" --set-ai-key "$work/ai.key"
-unset api_key
+settings=("$work/config.json" "$work/dashboard.token")
+if "$file_key"; then
+    unset api_key
+    printf 'Provider API key (hidden): ' >&2
+    IFS= read -rs api_key || die 'Failed to read key.'
+    printf '\n' >&2
+    printf '%s\n' "$api_key" | "$bin" --set-ai-key "$work/ai.key"
+    unset api_key
+    settings+=("$work/ai.key")
+fi
 "$bin" --dashboard-token "$work/dashboard.token"
 
 trap 'printf "Setup stopped. Check the last error and the manual installation guide before retrying. Nginx is unchanged.\n" >&2' ERR
@@ -136,7 +158,8 @@ sudo install -d -m 0755 /opt/aegis/deploy
 sudo install -m 0755 "$bin" /opt/aegis/aegis
 sudo install -m 0644 "$root/deploy/nginx-location.conf" "$root/deploy/nginx-mtls.conf" /opt/aegis/deploy/
 sudo install -d -o root -g aegis -m 0750 /etc/aegis
-sudo install -o root -g aegis -m 0640 "$work/config.json" "$work/ai.key" "$work/dashboard.token" /etc/aegis/
+sudo install -o root -g aegis -m 0640 "${settings[@]}" /etc/aegis/
+sudo install -d -o aegis -g aegis -m 0700 /var/lib/aegis
 sudo -u aegis /opt/aegis/aegis --check-server /etc/aegis/config.json
 sudo install -m 0644 "$root/deploy/aegis.service" "$unit"
 sudo systemd-analyze verify "$unit"
@@ -156,3 +179,9 @@ Aegis is running on 127.0.0.1:8787. Your public traffic has not changed.
 Dashboard access requires /etc/aegis/dashboard.token and an SSH tunnel to 127.0.0.1:8788.
 Cutover and rollback guide: https://github.com/Animus-exe/Aegis/blob/main/deploy/README.md#connect-nginx
 NEXT
+if ! "$file_key"; then
+    cat <<'AI'
+In the dashboard, select “AI provider”. Choose a provider, confirm the model ID and enter your API key.
+Select “Test & connect” to run one potentially billable check per enabled role and start reviews on success.
+AI
+fi

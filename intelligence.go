@@ -60,9 +60,12 @@ func (c *Config) validateIntelligence() error {
 		}
 	}
 	for _, p := range []string{i.File, i.TokenFile} {
-		if p != "" && (c.AI != nil && c.AI.KeyFile == p || c.Dashboard != nil && c.Dashboard.TokenFile == p) {
+		if p != "" && (c.AI != nil && (c.AI.KeyFile == p || c.AI.DashboardFile == p) || c.Dashboard != nil && c.Dashboard.TokenFile == p) {
 			return errors.New("keep state, dashboard credentials and provider credentials separate")
 		}
+	}
+	if c.AI != nil && i.File != "" && c.AI.DashboardFile == i.File+".lock" {
+		return errors.New("keep the provider file separate from the history lock")
 	}
 	return nil
 }
@@ -121,7 +124,7 @@ func policyRevision(c *Config) string {
 	p.ListenPort, p.UpstreamOrigin = 0, ""
 	if p.AI != nil {
 		a := *p.AI
-		a.KeyFile = ""
+		a.KeyFile, a.DashboardFile = "", ""
 		p.AI = &a
 	}
 	data, _ := json.Marshal(&p)

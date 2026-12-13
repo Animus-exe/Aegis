@@ -23,7 +23,7 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.19.0"
+const version = "0.20.0"
 const loopback = "127.0.0.1"
 const usage = `aegis — HTTP protection proxy
   aegis --init-autonomous --help                             Configure AI traffic protection for your site

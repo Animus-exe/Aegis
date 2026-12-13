@@ -25,7 +25,7 @@ A successful provider preflight, a cached answer or an incident review alone can
 
 1. For a new site, stage the profile with `--observe`. Verify your login flow, APIs, asset caching and normal peak traffic. Review proposed restrictions for shared-network users. Keep incident history and provider spending under observation.
 2. Set **`ai.action`** to `"throttle"` in the reviewed server configuration. Keep the top-level `mode` at `"enforce"`. [Validate and restart](#apply-changes). Check that `protectionHealth.mode` is `enforcing`. Only eligible traffic evidence leads to a response.
-3. To stop AI restrictions, set **`ai.action`** back to `"observe"`, validate and restart. Local enforcement continues. To stop provider calls entirely, remove `ai` and disable `dashboard.repository.aiReview` if enabled. Check for route options that require AI before restarting.
+3. To stop AI restrictions, set **`ai.action`** back to `"observe"`, validate and restart. Local enforcement continues. For dashboard-managed credentials, **Disconnect** stops AI reviews immediately. For file-managed credentials, remove `ai` and disable `dashboard.repository.aiReview` if enabled. Check for route options that require AI before restarting.
 
 The generated profile enables a signed, 15-minute `__Host-aegis-visit` cookie. On an eligible public response, issuance disables shared caching. The proxy strips its own cookie before forwarding. The cookie grants no privileges. A valid returning session can be paced on the same route even when a later request is valid. With `allowAddressEnforcement` off, a visitor without that cookie gets an AI retry response only on an existing violation. Local IP, probe and capacity rules apply independently.
 
@@ -99,7 +99,7 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8788:127.0.0.1:8788 operator@you
 
 Open [http://127.0.0.1:8788/](http://127.0.0.1:8788/) using that exact address and enter the token from the file. Cookies are shared across ports on the same host. Use a dedicated browser profile and avoid visiting other services on `127.0.0.1` in that profile. Sign out when finished.
 
-The dashboard can request repository checks and switch anonymous verification on eligible routes. Restarting clears sessions, counters and the recent activity chart. A local switch returns to the configured value. The [shared switch](COORDINATION.md#optional-shared-verification-switch) restores the saved decision on successful sync.
+The dashboard can [manage a provider](#provider-settings-and-data), request repository checks and switch anonymous verification on eligible routes. Restarting clears sessions, counters and the recent activity chart. A local switch returns to the configured value. The [shared switch](COORDINATION.md#optional-shared-verification-switch) restores the saved decision on successful sync.
 
 ## Incident review
 
@@ -119,7 +119,29 @@ Checks run at startup and every 15 minutes by default. Use **Repository → Chec
 
 ## Provider settings and data
 
-For a new install, follow the [autonomous setup](deploy/README.md#generate-a-site-configuration). To add a reviewer through interactive `--setup`, choose `openai observe`, `anthropic observe` or `deepseek observe`. Enter the model ID if prompted and provide a key **file path**. Supply the key separately from a protected file or secret manager.
+### Dashboard-managed credentials
+
+Use [AI provider](README.md#connect-your-ai-provider) on a new guided installation or [enable dashboard key management](deploy/README.md#enable-dashboard-key-management) on an existing server. One provider, model and key serve all enabled roles.
+
+| Provider | Suggested model | API |
+| --- | --- | --- |
+| OpenAI | `gpt-4.1-mini` | [Chat Completions with JSON output](https://developers.openai.com/api/docs/models/gpt-4.1-mini) |
+| Claude (Anthropic) | `claude-haiku-5-5` | [Messages with a single JSON text response](https://platform.claude.com/docs/en/models/haiku-5-5/overview) |
+| DeepSeek | `deepseek-flash` or `deepseek-v4-pro` | [Chat Completions](https://api-docs.deepseek.com/quick_start/pricing/) |
+
+Choose a model available to your API account. OpenAI and Claude support editable IDs. Models must answer with the required JSON within the configured timeout. Use a dedicated key and set a spending cap with the provider. The server sends credentials only to the selected built-in HTTPS endpoint.
+
+**Test & connect** and **Test & replace** send one synthetic request per enabled role, stopping at the first failure. Checks can incur charges outside automatic review budgets. The dashboard permits three connection attempts per rolling minute per process. Saving a verified replacement cancels pending work from the previous connection and clears recent AI decisions. Existing short restrictions expire normally and review budgets carry over.
+
+**Disconnect** removes the active key from the server and releases AI traffic limits. Local enforcement stays active. Revoke a retired key in the provider account as well. Keep dashboard access restricted to trusted administrators.
+
+The service stores the encrypted provider settings in a mode `0600` file under a service-owned `0700` directory. AES-256-GCM uses a key derived from the generated dashboard token and the public origin. The dashboard never returns a saved key. Protect the token separately from state backups. Access to both lets someone decrypt the settings.
+
+Before rotating the dashboard token or changing `publicOrigin`, disconnect the provider. Reconnect after the configuration change. If you lose the token, stop the service, move the encrypted provider file to protected storage, generate a new dashboard token, validate and restart. A missing provider file starts in local-only mode. An unreadable or invalid file fails validation.
+
+### File-managed credentials
+
+For a new file-managed install, use `bash aegis-install.sh --file-key` or follow the [manual setup](deploy/README.md#generate-a-site-configuration). To add a reviewer through interactive `--setup`, choose `openai observe`, `anthropic observe` or `deepseek observe`. Enter the model ID if prompted and provide a key **file path**. Supply the key separately from a protected file or secret manager.
 
 ```sh
 sudo /opt/aegis/aegis --set-ai-key /etc/aegis/ai.key < /path/to/private/provider-key

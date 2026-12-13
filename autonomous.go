@@ -9,7 +9,8 @@ import (
 )
 
 const autonomousUsage = `aegis --init-autonomous --public https://SITE --upstream http://127.0.0.1:PORT
-    --provider openai|anthropic|deepseek|compatible --model MODEL
+    (--dashboard-file /var/lib/aegis/provider.json |
+     --provider openai|anthropic|deepseek|compatible --model MODEL)
     (--app-auth | --policy /absolute/routes.json [--gateway-token /new/token])
     [--endpoint https://HOST/v1/chat/completions]  Required only for compatible
     [--key-file /etc/aegis/ai.key]               Read the credential at startup
@@ -17,13 +18,15 @@ const autonomousUsage = `aegis --init-autonomous --public https://SITE --upstrea
     [--instance edge-1] [--dashboard-token /absolute/token]
     [--observe]                                Observe AI recommendations while local rules enforce
 
+--dashboard-file requires --dashboard-token. Connect a provider in the dashboard
+after startup. Local rules remain active before connecting and after disconnecting.
 --app-auth forwards permitted paths to the application for authentication.
 --policy imports a strict route list. Private routes need a new 7-day gateway token.
 Use absolute file paths. Supply secrets separately, never as command arguments.
 Writes server JSON to stdout. No network calls. Use --check-server before starting.`
 
 type autonomousOptions struct {
-	endpoint, dashboard, history, instance string
+	endpoint, dashboard, history, instance, dashboardFile string
 }
 
 func initAutonomous(args []string, out io.Writer) error {
@@ -46,7 +49,7 @@ func initAutonomous(args []string, out io.Writer) error {
 		case "--app-auth", "--observe":
 			continue
 		case "--public", "--upstream", "--provider", "--model", "--endpoint",
-			"--key-file", "--history", "--instance", "--dashboard-token", "--policy", "--gateway-token":
+			"--key-file", "--dashboard-file", "--history", "--instance", "--dashboard-token", "--policy", "--gateway-token":
 			if len(args) == 0 || strings.HasPrefix(args[0], "-") || strings.TrimSpace(args[0]) == "" || !utf8.ValidString(args[0]) {
 				return fmt.Errorf("missing or invalid value for %s", name)
 			}
@@ -55,7 +58,17 @@ func initAutonomous(args []string, out io.Writer) error {
 			return errors.New("unknown option or positional argument, see --init-autonomous --help")
 		}
 	}
-	for _, name := range []string{"--public", "--upstream", "--provider", "--model"} {
+	required := []string{"--public", "--upstream"}
+	if seen["--dashboard-file"] {
+		if seen["--key-file"] || seen["--provider"] || seen["--model"] || seen["--endpoint"] {
+			return errors.New("choose dashboard setup or file-based provider settings")
+		}
+		delete(settings, "--key-file")
+		required = append(required, "--dashboard-token")
+	} else {
+		required = append(required, "--provider", "--model")
+	}
+	for _, name := range required {
 		if !seen[name] {
 			return fmt.Errorf("%s is required, see --init-autonomous --help", name)
 		}
@@ -67,7 +80,7 @@ func initAutonomous(args []string, out io.Writer) error {
 		return errors.New("supply --endpoint only and always for the compatible provider")
 	}
 	files := map[string]bool{settings["--history"] + ".lock": true}
-	for _, name := range []string{"--key-file", "--history", "--policy", "--gateway-token", "--dashboard-token"} {
+	for _, name := range []string{"--key-file", "--dashboard-file", "--history", "--policy", "--gateway-token", "--dashboard-token"} {
 		if path := settings[name]; path != "" {
 			if !secretPath(path) || files[path] {
 				return fmt.Errorf("use a separate, clean absolute file path for %s", name)
@@ -79,7 +92,8 @@ func initAutonomous(args []string, out io.Writer) error {
 		level: "balanced", action: "throttle", keyFile: settings["--key-file"],
 		provider: settings["--provider"], model: settings["--model"],
 		autonomous: &autonomousOptions{
-			endpoint: settings["--endpoint"], dashboard: settings["--dashboard-token"],
+			dashboardFile: settings["--dashboard-file"],
+			endpoint:      settings["--endpoint"], dashboard: settings["--dashboard-token"],
 			instance: settings["--instance"], history: settings["--history"],
 		},
 	}
@@ -91,6 +105,12 @@ func initAutonomous(args []string, out io.Writer) error {
 
 func (a *autonomousOptions) apply(cfg map[string]any) {
 	ai := cfg["ai"].(map[string]any)
+	if a.dashboardFile != "" {
+		delete(ai, "keyFile")
+		delete(ai, "provider")
+		delete(ai, "model")
+		ai["dashboardFile"] = a.dashboardFile
+	}
 	ai["sessionCookie"], ai["reviewIncidents"] = true, true
 	ai["allowAddressEnforcement"] = false
 	ai["maxCallsPerMinute"], ai["maxCallsPerDay"] = 6, 200

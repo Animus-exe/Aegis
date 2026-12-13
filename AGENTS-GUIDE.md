@@ -1,6 +1,6 @@
 # Defensive AI agents
 
-Aegis works with local rules alone. Enabling AI adds three specialist roles with separate inputs, prompts and permitted outputs. A single provider account serves all enabled roles. Model selection is independent for each role.
+Aegis works with local rules alone. Enabling AI adds three specialist roles with separate inputs, prompts and permitted outputs. A single provider account serves all enabled roles. [Dashboard setup](README.md#connect-your-ai-provider) uses one model for every role. File-managed configurations can assign a separate model to each role.
 
 | Role | Enable with | Evidence sent | Result |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@ Keep automatic traffic decisions tied to the signed session and route. The gener
 
 ## Configure the roles
 
-This manual configuration starts all three roles in observation. Merge these fields into an existing server configuration with named public routes. If you used the autonomous initializer, keep the generated traffic settings and add only the overrides and repository settings you need. Replace the paths and instance ID. Keep the intelligence file in a private directory writable by the Aegis service. Keep the model key and dashboard token in separate, protected files.
+This manual, file-managed configuration starts all three roles in observation. Merge these fields into an existing server configuration with named public routes. If you used the autonomous initializer, keep the generated traffic settings and add only the overrides and repository settings you need. Replace the paths and instance ID. Keep the intelligence file in a private directory writable by the Aegis service. Keep the model key and dashboard token in separate, protected files.
 
 ```json
 {
@@ -79,6 +79,6 @@ Choose **Confirm incident** or **False positive** to record a review. **Reset re
 
 The authenticated dashboard's `/api/status` response includes `ai.agents` with each role's enabled state, effective model, active work, provider calls, completed reviews, failures, skipped work, reused results and last outcome. The counters are local to one process and reset on restart. The shared `ai.callsToday` count tracks charged call reservations for the current UTC day. Reusing a cached verdict needs no new provider call.
 
-By default, all roles together can reserve up to six calls per rolling minute and 200 per UTC day per process. Failed calls consume budget. Two provider requests can run concurrently. Repository and incident work share one background slot and yield to queued traffic. If the slot is busy, the budget is exhausted or the provider is paused, the advisory call is skipped. A provider error can pause all roles. Local rules remain active. A worker cancellation releases its slot without penalizing provider health.
+Dashboard connection checks use a [separate limit](OPERATIONS.md#provider-settings-and-data). By default, automatic reviews across all roles can reserve up to six calls per rolling minute and 200 per UTC day per process. Failed calls consume budget. Two provider requests can run concurrently. Repository and incident work share one background slot and yield to queued traffic. If the slot is busy, the budget is exhausted or the provider is paused, the advisory call is skipped. A provider error can pause all roles. Local rules remain active. A worker cancellation releases its slot without penalizing provider health.
 
 Set `ai.reviewIncidents` or `dashboard.repository.aiReview` to `false` to stop that role. To disable every provider call, also remove `ai` and any route-level `scraping.aiChallenge` option that depends on it. Validate and restart after configuration changes.

@@ -79,7 +79,7 @@ func newGuard(c *Config) (*guard, error) {
 	}
 	counts := newCounters(c)
 	g := &guard{config: c, public: public, upstream: upstream, limits: newLimits(c),
-		ai: newAIMonitor(c, counts, secrets.key), dashboardDigest: secrets.dashboard,
+		ai: newAIMonitor(c.effectiveProvider(secrets), counts, secrets.key), dashboardDigest: secrets.dashboard,
 		now: time.Now, timeout: timeout, transport: transport, counters: counts,
 		scraping: newScrapeDetector(c), violations: newViolationTracker(c)}
 	if g.scraping != nil {

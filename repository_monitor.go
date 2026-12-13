@@ -145,6 +145,9 @@ func (m *repositoryMonitor) snapshot() *repositoryStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.last
+	if s.AIReview.retired() {
+		s.AIReview = &repositoryReview{State: "paused"}
+	}
 	return &s
 }
 

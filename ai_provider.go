@@ -61,6 +61,7 @@ type aiVerdict struct {
 
 type aiProvider struct {
 	client               *http.Client
+	lifetime             context.Context // canceled when dashboard credentials change
 	endpoint, model, key string
 	provider             string
 }
@@ -110,6 +111,14 @@ func (p *aiProvider) complete(ctx context.Context, prompt string, counts []byte)
 	if p.provider == "anthropic" {
 		payload["system"] = prompt
 		payload["messages"] = []map[string]string{user}
+		// These models enable adaptive thinking by default. Request one
+		// short text response for the strict JSON verdict parser.
+		switch p.model {
+		case "claude-haiku-5-5", "claude-opus-5":
+			payload["thinking"] = map[string]string{"type": "disabled"}
+		case "claude-sonnet-5-5":
+			payload["thinking"] = map[string]string{"type": "between_tools"}
+		}
 	} else {
 		payload["messages"] = []map[string]string{{"role": "system", "content": prompt}, user}
 		payload["response_format"] = map[string]string{"type": "json_object"}
@@ -127,6 +136,18 @@ func (p *aiProvider) complete(ctx context.Context, prompt string, counts []byte)
 	data, err := json.Marshal(payload)
 	if err != nil {
 		return nil, errAIUnavailable
+	}
+	if p.lifetime != nil {
+		// Both the individual review deadline and the credential lifetime
+		// bound the request, including while reading its response body.
+		requestCtx, cancel := context.WithCancel(ctx)
+		stop := context.AfterFunc(p.lifetime, cancel)
+		defer stop()
+		defer cancel()
+		if p.lifetime.Err() != nil {
+			return nil, errAIUnavailable
+		}
+		ctx = requestCtx
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint, bytes.NewReader(data))
 	if err != nil || req.URL.Scheme != "https" || req.URL.Host == "" || req.URL.User != nil || p.key == "" {

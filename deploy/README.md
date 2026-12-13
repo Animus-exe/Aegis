@@ -10,19 +10,18 @@ Keep both backend ports private, including on IPv6. Use this layout only where l
 
 ## Guided installation
 
-For an application that already enforces login and user permissions, follow [Install](../README.md#install). The [guided installer](../install.sh) is for a fresh Linux system with Bash, curl, tar, sha256sum, sudo, systemd, Nginx and the standard user management utilities. It checks the selected package, asks for your site and model settings, and installs the service and dashboard. It leaves your Nginx configuration in place.
+For an application that already enforces login and user permissions, follow [Install](../README.md#install). The [guided installer](../install.sh) is for a fresh Linux system with Bash, curl, tar, sha256sum, sudo, systemd, Nginx and the standard user management utilities. It checks the selected package, asks for your site and preferred AI action, and installs the service and dashboard. It leaves your Nginx configuration in place.
 
 | Prompt | What to supply |
 | --- | --- |
 | Public site | The hostname visitors use, such as `shop.example.org`. The installer adds HTTPS if omitted. |
 | Private application URL | The URL Nginx currently uses for your application, such as `http://127.0.0.1:8080`. |
-| Provider and model | Choose a provider from the [table below](#generate-a-site-configuration). Enter the exact model ID available to your account. Compatible services also need the full HTTPS endpoint. |
 | Action | `throttle` automatically applies qualified session limits. `observe` records proposed actions. Local rules enforce in both modes. |
-| Approval and key | Confirm the app controls its own permissions. Supply the API key at the hidden prompt. Keep it out of the command line. |
+| Approval | Confirm the app controls its own permissions and approve the installation. |
 
 Use `bash aegis-install.sh --preview` to inspect the generated configuration before installing. From a source checkout with Go installed, use `bash install.sh --from-source --preview`. The preview can download the package or dependencies. It makes no provider requests and writes no service files.
 
-After guided installation, skip the manual setup below. Optionally [check the provider](#verify-model-access), then [verify the local service](#verify-the-local-service) and [connect Nginx](#connect-nginx). For dashboard access, use the [SSH tunnel](../README.md#dashboard). The guided installer already created the dashboard token.
+After guided installation, use the [AI provider panel](../README.md#connect-your-ai-provider) when you are ready for reviews. No key is needed to run local rules. Before routing public traffic, [verify the local service](#verify-the-local-service) and [connect Nginx](#connect-nginx). For dashboard access, use the [SSH tunnel](../README.md#dashboard). The guided installer already created the dashboard token.
 
 If installation stops partway through, inspect the error and any created files before retrying. The installer refuses to overwrite an existing Aegis account, installation or saved history. Keep credentials and state when [upgrading or rolling back](#change-or-roll-back).
 
@@ -43,6 +42,26 @@ sudo install -m 0644 deploy/nginx-location.conf deploy/nginx-mtls.conf /opt/aegi
 sudo install -m 0644 deploy/aegis.service /etc/systemd/system/aegis.service
 sudo install -d -m 0750 -o root -g aegis /etc/aegis
 ```
+
+## Enable dashboard key management
+
+Fresh guided installs use this mode automatically. For terminal-based setup, add `--file-key` to the installer. That option keeps credentials under server control and supports compatible endpoints. The dashboard shows the active provider but cannot change file-managed keys.
+
+For an existing installation, [back up the installed binary and configuration](#change-or-roll-back) and install the verified 0.20.0 binary or newer. Keep the previous key file protected for rollback. The fresh installer refuses to overwrite existing deployments.
+
+1. Enable the [private dashboard](../OPERATIONS.md#dashboard) with a dedicated generated token. Keep the dashboard off public routes. Anyone with dashboard access can replace or disconnect the provider in this mode.
+2. In the existing `ai` object, keep the action, budgets, route selection and review flags. Remove `keyFile`, `provider`, `model`, `endpoint`, `incidentModel` and `repositoryModel` if present. Add `"dashboardFile": "/var/lib/aegis/provider.json"`. Use a new file path outside the site and repository. Each process needs its own file.
+3. Confirm that the service account owns the private state directory, then validate and restart during your maintenance window.
+
+```sh
+sudo install -d -m 0700 -o aegis -g aegis /var/lib/aegis
+sudo -u aegis /opt/aegis/aegis --check-server /etc/aegis/config.json &&
+sudo systemctl restart aegis.service
+```
+
+4. [Connect your provider](../README.md#connect-your-ai-provider). The existing key is never imported automatically. Local rules work while the dashboard shows AI as off. Future key changes take effect without restarting the service.
+
+For a new manual configuration with dashboard management, pass `--dashboard-file /var/lib/aegis/provider.json --dashboard-token /etc/aegis/dashboard.token` to `--init-autonomous` in place of the provider, model and key options below. Create the dashboard token and private directory before the offline check. Skip the three commands that create and set permissions on `ai.key`. Install the configuration and start the service before connecting a provider.
 
 ## Generate a site configuration
 
@@ -140,7 +159,7 @@ Expect `Configuration valid (enforce mode).` This offline check reads configurat
 
 ## Verify model access
 
-This **optional, billable** check sends one synthetic request for each enabled role and stops on the first failure. The generated profile makes two requests on success, even when the model is the same. The command runs independently of the service's quota counters and leaves live decisions, history and the application untouched.
+The dashboard runs this check on **Test & connect** and **Test & replace**. With a connected provider, you can also run the CLI command below. This **optional, billable** check sends one synthetic request for each enabled role and stops on the first failure. The generated profile makes two requests on success, even when the model is the same. The command runs independently of the service's quota counters and leaves live decisions, history and the application untouched.
 
 ```sh
 sudo -u aegis /opt/aegis/aegis --check-provider /etc/aegis/config.json

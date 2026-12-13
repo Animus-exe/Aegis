@@ -16,6 +16,7 @@
       <path fill="#112834" d="M18 8 6 27h5l7-11 7 11h5Zm0 13-4 6h8Z"/>
     </symbol>
     <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
+    <symbol id="key" viewBox="0 0 24 24"><path d="M14 14a6 6 0 1 0-4-4l-8 8v4h4v-3h3v-3h3z"/><circle cx="16" cy="8" r="1"/></symbol>
   </svg>
   <main id="login" aria-labelledby="signin-title">
     <form id="signin" autocomplete="off">
@@ -41,6 +42,7 @@
         <a href="#warnings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 4.1a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3ZM12 9v4m0 4h.01"/></svg>Security warnings</a>
         <a href="#intelligence" id="intelligence-nav" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8 11 7-5M8 13l7 5M18 8v8"/></svg>Incidents</a>
         <a href="#reviews"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5M12 7v5l4 2"/></svg>AI decisions</a>
+        <button type="button" id="provider-nav" aria-haspopup="dialog" aria-controls="provider-dialog" disabled><svg aria-hidden="true"><use href="#key"/></svg>AI provider</button>
         <a href="#protection-log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3M8 2h8v4H8zM7 11h10M7 15h10M7 18h6"/></svg>Protection log</a>
         <a href="#repository"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14M10 7l-2 3 2 3m4-6 2 3-2 3"/></svg>Repository</a>
         <a href="#rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h9M17 5h4M3 12h3M11 12h10M3 19h11M19 19h2"/><circle cx="14.5" cy="5" r="2.5"/><circle cx="8.5" cy="12" r="2.5"/><circle cx="16.5" cy="19" r="2.5"/></svg>Local rules</a>
@@ -146,7 +148,7 @@
           </div>
           <p id="model"></p>
           <div id="budget">
-            <div class="heading"><span>All calls today (UTC)</span><strong id="used"></strong></div>
+            <div class="heading"><span>Review calls today (UTC)</span><strong id="used"></strong></div>
             <progress id="progress" aria-label="Daily AI calls used"></progress>
             <dl class="pairs">
               <div><dt>Traffic policy</dt><dd id="action"></dd></div>
@@ -157,6 +159,8 @@
             </dl>
           </div>
           <p id="health-note"></p>
+          <button type="button" id="provider-open" aria-haspopup="dialog" aria-controls="provider-dialog" disabled><svg aria-hidden="true"><use href="#key"/></svg><span id="provider-link">AI provider</span></button>
+          <p id="provider-result" role="status" aria-atomic="true"></p>
         </section>
       </div>
       <section id="warnings" aria-labelledby="triage">
@@ -289,6 +293,44 @@
       </section>
       <div class="dashboard-footnote"><span>Aegis · Security operations</span><small>Times in your local timezone · Metrics and in-memory logs reset on restart</small></div>
     </main>
+    <dialog id="provider-dialog" aria-labelledby="provider-title" aria-describedby="provider-summary">
+      <div class="heading">
+        <div><span class="eyebrow">AI REVIEWS</span><h2 id="provider-title">AI provider</h2></div>
+        <button id="provider-close" type="button" aria-label="Close AI provider settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
+      </div>
+      <p id="provider-summary"></p>
+      <p id="provider-manual" hidden>To manage keys here, configure <code>ai.dashboardFile</code> on the server in place of the provider, model and key file settings, then restart Aegis. See the deployment guide for migration steps.</p>
+      <form id="provider-form" autocomplete="off" method="post" hidden>
+        <fieldset id="provider-controls">
+          <label for="provider-choice">Provider</label>
+          <select id="provider-choice" required>
+            <option value="openai">OpenAI</option>
+            <option value="anthropic">Claude (Anthropic)</option>
+            <option value="deepseek">DeepSeek</option>
+          </select>
+          <label for="provider-model">Model ID</label>
+          <input id="provider-model" list="provider-models" aria-describedby="provider-hint" required maxlength="128" autocomplete="off" spellcheck="false" autocapitalize="off">
+          <datalist id="provider-models"></datalist>
+          <p id="provider-hint" class="field-help"></p>
+          <label for="provider-key">API key</label>
+          <input type="password" id="provider-key" placeholder="Paste your provider API key" aria-describedby="provider-privacy" required minlength="12" maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off">
+          <p id="provider-privacy" class="field-help"><svg aria-hidden="true"><use href="#lock"/></svg>Aegis encrypts the key on this server and never displays it again.</p>
+          <p id="provider-cost"></p>
+          <div class="provider-actions">
+            <button id="provider-save" class="primary" type="submit" aria-describedby="provider-cost">Test &amp; connect</button>
+            <button id="provider-disconnect" type="button" hidden>Disconnect</button>
+          </div>
+        </fieldset>
+      </form>
+      <div id="provider-confirm" hidden>
+        <p>Remove the saved key from this server and stop AI reviews? Local rules stay active. You can revoke the key separately in your provider account.</p>
+        <div class="provider-actions">
+          <button id="provider-cancel" type="button">Cancel</button>
+          <button id="provider-remove" type="button">Remove key</button>
+        </div>
+      </div>
+      <p id="provider-notice" role="status" aria-atomic="true"></p>
+    </dialog>
   </div>
 </body>
 </html>

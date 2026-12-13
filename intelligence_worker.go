@@ -114,7 +114,8 @@ func (w *intelligenceEngine) tick(ctx context.Context, repo *repositoryMonitor, 
 		}
 		s.Members[w.boot] = replica{cfg.Intelligence.Instance, w.policy, w.pending.seq, now, stopping}
 		s.ingest(cfg, w.policy, w.pending.rows, now)
-		if !stopping && cfg.AI != nil && cfg.AI.ReviewIncidents && !w.busy.Load() {
+		if !stopping && cfg.AI != nil && cfg.AI.ReviewIncidents && !w.busy.Load() &&
+			(cfg.AI.DashboardFile == "" || w.g.ai.canInvestigate()) {
 			job = s.claimInvestigation(w.policy, cfg.Intelligence.Instance, high, now)
 		}
 		return true, nil

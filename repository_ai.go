@@ -37,6 +37,7 @@ type repositoryVerdict struct {
 }
 
 type repositoryReview struct {
+	lifetime   context.Context
 	State      string     `json:"state"`
 	Category   string     `json:"category,omitempty"`
 	Confidence *int       `json:"confidence,omitempty"`
@@ -151,7 +152,7 @@ type repositoryReviewer struct {
 
 func (r *repositoryReviewer) review(ctx context.Context, s repositoryStatus) *repositoryReview {
 	e, ok := summarizeRepository(s)
-	if !ok || r.last != e {
+	if !ok || r.last != e || r.cached.retired() {
 		r.cached = nil
 	}
 	if !ok {
@@ -163,13 +164,18 @@ func (r *repositoryReviewer) review(ctx context.Context, s repositoryStatus) *re
 	if ctx.Err() != nil || r.ai == nil {
 		return &repositoryReview{State: "failed"}
 	}
-	if r.cached != nil {
-		r.ai.mu.Lock()
+	r.ai.mu.Lock()
+	if r.ai.provider == nil {
+		r.ai.mu.Unlock()
+		return &repositoryReview{State: "paused"}
+	}
+	if r.cached != nil && !r.cached.retired() {
 		r.ai.agents[repositoryAgent].Reused++
 		r.ai.agents[repositoryAgent].LastOutcome = "reused"
 		r.ai.mu.Unlock()
 		return r.cached
 	}
+	r.ai.mu.Unlock()
 	now := time.Now().UTC()
 	day := now.Truncate(24 * time.Hour)
 	if day.After(r.day) {
@@ -186,16 +192,23 @@ func (r *repositoryReviewer) review(ctx context.Context, s repositoryStatus) *re
 	}
 	r.calls++
 	r.lastCall = now
-	v, err := r.ai.provider.withModel(r.ai.cfg.RepositoryModel).reviewRepository(ctx, e)
+	p := r.ai.advisory.withModel(r.ai.cfg.RepositoryModel)
+	v, err := p.reviewRepository(ctx, e)
 	if ctx.Err() != nil {
 		err = context.Canceled
 	}
 	at := time.Now().UTC()
-	r.ai.finishRepository(at, err)
+	if !r.ai.finishRepository(at, err) {
+		return &repositoryReview{State: "paused"}
+	}
 	if err != nil {
 		return &repositoryReview{State: "failed"}
 	}
 	r.last = e
-	r.cached = &repositoryReview{State: "reviewed", Category: v.Category, Confidence: &v.Confidence, Advice: e.guidance(v.Category), ReviewedAt: &at}
+	r.cached = &repositoryReview{lifetime: p.lifetime, State: "reviewed", Category: v.Category, Confidence: &v.Confidence, Advice: e.guidance(v.Category), ReviewedAt: &at}
 	return r.cached
+}
+
+func (r *repositoryReview) retired() bool {
+	return r != nil && r.lifetime != nil && r.lifetime.Err() != nil
 }

@@ -2,18 +2,19 @@
 
 <p align="center">
   <strong><a href="#install">Install</a></strong> &nbsp;·&nbsp;
+  <a href="#connect-your-ai-provider">Connect AI</a> &nbsp;·&nbsp;
   <a href="#dashboard">Dashboard</a> &nbsp;·&nbsp;
   <a href="#how-protection-works">How it works</a> &nbsp;·&nbsp;
   <a href="#site-checks">Site checks</a> &nbsp;·&nbsp;
   <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
-  <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.19.0">Downloads ↗</a>
+  <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.20.0">Downloads ↗</a>
 </p>
 
 **Aegis runs between Nginx and your app as a single Go binary.** It checks each request locally and reviews suspicious patterns with AI in the background. It can slow one session while other visitors on the same IP keep browsing.
 
 [![Aegis dashboard showing live request volume, active restrictions, security warnings and AI call usage](docs/images/overview.png)](docs/images/overview.png)
 
-<p align="center"><sub>Aegis 0.19.0 · The dashboard captures use illustrative traffic and model responses.</sub></p>
+<p align="center"><sub>Choose OpenAI, Claude or DeepSeek from the private dashboard. Traffic and model responses in the screenshots are illustrative.</sub></p>
 
 ## Install
 
@@ -21,37 +22,37 @@
 
 Use a fresh host with systemd, sudo, Bash and an existing Nginx HTTPS site. Your application must already handle login and permissions. For an internal service or a mix of public and private routes, use the [access policy guide](deploy/README.md#strict-route-policy).
 
-### 1. Run the guided installer
+### Run the guided installer
 
 Run as a regular user from a private directory. The first check verifies the [installer](install.sh). The installer then detects your CPU and verifies the matching Linux package.
 
 ```sh
-url=https://github.com/Animus-exe/Aegis/releases/download/v0.19.0
-sha=00441e0c791e6a7b8d6152b159dc005b9f0c070357b735c40a29e5ac1b18a529
+url=https://github.com/Animus-exe/Aegis/releases/download/v0.20.0
+sha=3cb7a8f8ae50f05d4610a42424dc4d79147e40aa1856a82247d7eac3fcb7d7e6
 curl -fsSL "$url/install.sh" -o aegis-install.sh &&
 echo "$sha  aegis-install.sh" | sha256sum -c - &&
 bash aegis-install.sh
 ```
 
-Enter your domain, private app URL, provider and model ID. Choose **throttle** for automatic session limits or **observe** to review proposed AI actions first. Both modes enforce local rules and can incur provider charges. The API key prompt hides your input.
+Enter your domain and private app URL. Choose **throttle** for automatic session limits or **observe** to review proposed actions first. Both modes enforce local rules immediately. You can add an API key later.
 
 The installer starts Aegis on `127.0.0.1:8787` and its private dashboard on `127.0.0.1:8788`. Your public traffic stays on its current route.
 
 <details>
 <summary><strong>Preview settings, download packages or build from source</strong></summary>
 
-To inspect the generated configuration before installation, run `bash aegis-install.sh --preview` after verifying the script. Preview skips the key prompt and system changes.
+To inspect the generated configuration before installation, run `bash aegis-install.sh --preview` after verifying the script. Preview makes no system changes. Use `--file-key` for terminal-based key setup, separate models per role or a compatible endpoint.
 
 | Linux package | Download |
 | --- | --- |
-| Intel or AMD · x86-64 | [aegis-0.19.0-linux-amd64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.19.0/aegis-0.19.0-linux-amd64.tar.gz) |
-| ARM · 64-bit | [aegis-0.19.0-linux-arm64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.19.0/aegis-0.19.0-linux-arm64.tar.gz) |
-| SHA-256 checksums | [SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/download/v0.19.0/SHA256SUMS) |
+| Intel or AMD · x86-64 | [aegis-0.20.0-linux-amd64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.20.0/aegis-0.20.0-linux-amd64.tar.gz) |
+| ARM · 64-bit | [aegis-0.20.0-linux-arm64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.20.0/aegis-0.20.0-linux-arm64.tar.gz) |
+| SHA-256 checksums | [SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/download/v0.20.0/SHA256SUMS) |
 
 With Git and Go 1.26.12 or later, build the same release locally and run the guided setup.
 
 ```sh
-git clone --depth 1 --branch v0.19.0 https://github.com/Animus-exe/Aegis.git
+git clone --depth 1 --branch v0.20.0 https://github.com/Animus-exe/Aegis.git
 cd Aegis && bash install.sh --from-source
 ```
 
@@ -59,7 +60,21 @@ For custom installation paths, strict routes, a private-only service or an exist
 
 </details>
 
-### 2. Connect your site
+### Connect your AI provider
+
+1. Open the [private dashboard](#dashboard) over SSH and sign in. Select **AI provider** in the sidebar.
+2. Choose [OpenAI](https://platform.openai.com/api-keys), [Claude (Anthropic)](https://platform.claude.com/keys/api-keys) or [DeepSeek](https://platform.deepseek.com/api_keys). Confirm the suggested model ID is available to your API account, then paste a dedicated API key.
+3. Select **Test & connect**. Aegis checks each enabled role with sample data. The default setup sends up to two requests, which may incur charges.
+
+<p align="center">
+  <a href="docs/images/provider.png"><img src="docs/images/provider.png" width="420" alt="AI provider settings in Aegis with Claude selected, a suggested model ID, an empty API key field and the Test and connect button"></a>
+</p>
+
+One model handles all enabled reviews. Aegis encrypts the key on your server and starts reviews after all checks pass. **Test & replace** keeps the current connection active if a check fails. **Disconnect** removes the saved key and stops AI reviews. Local rules keep working throughout.
+
+Already running Aegis? [Enable dashboard key management on an existing installation](deploy/README.md#enable-dashboard-key-management).
+
+### Connect your site
 
 Replace `site.example` and the path below with a real public route. Check the response and your application log before switching traffic.
 
@@ -90,7 +105,7 @@ ssh -N -o ExitOnForwardFailure=yes \
   -L 127.0.0.1:8788:127.0.0.1:8788 user@your-server
 ```
 
-Select any screenshot for a full-size view. Keep the dashboard off public routes. [Dashboard access](OPERATIONS.md#dashboard) · [Verify model access](deploy/README.md#verify-model-access) · [Read health states](OPERATIONS.md#verify-autonomous-protection)
+Use the [AI provider panel](#connect-your-ai-provider) to manage keys. Select any screenshot for a full-size view. Keep the dashboard off public routes. [Dashboard access](OPERATIONS.md#dashboard) · [Verify model access](deploy/README.md#verify-model-access) · [Read health states](OPERATIONS.md#verify-autonomous-protection)
 
 ### Why did Aegis limit a session?
 
@@ -149,7 +164,7 @@ Enable repository checks to inspect a read-only copy of the code you deploy. Aeg
 <a href="docs/images/throughput.svg">
   <picture>
     <source media="(max-width: 640px)" srcset="docs/images/throughput-mobile.svg">
-    <img width="100%" src="docs/images/throughput.svg" alt="Loopback medians in requests per second across five runs. Autonomous profile 39,551, local rules with history 38,595, local rules alone 40,282. The ranges overlap. All 495,434 timed autonomous reads succeeded with zero provider calls. Model latency, TLS and Nginx are excluded.">
+    <img width="100%" src="docs/images/throughput.svg" alt="Loopback medians in requests per second across five runs. Autonomous profile 42,373, local rules with history 41,649, local rules alone 42,378. The ranges overlap. All 514,741 timed autonomous reads succeeded with zero provider calls. Model latency, TLS and Nginx are excluded.">
   </picture>
 </a>
 
@@ -158,7 +173,7 @@ Enable repository checks to inspect a read-only copy of the code you deploy. Aeg
 <a href="docs/images/verification.svg">
   <picture>
     <source media="(max-width: 640px)" srcset="docs/images/verification-mobile.svg">
-    <img width="100%" src="docs/images/verification.svg" alt="A paced session received HTTP 429 without reaching the application. A separate session at the same IP received 200. Retrying after two seconds succeeded. An untrusted certificate prevented provider HTTP calls, all three login runs passed and 38 of 38 decisions matched across 28 offline replay schedules.">
+    <img width="100%" src="docs/images/verification.svg" alt="A paced session received HTTP 429 without reaching the application. A separate session at the same IP received 200. Retrying after two seconds succeeded. An untrusted certificate prevented provider HTTP calls, all three login runs passed and 38 of 38 decisions matched across 28 offline replay schedules. Local HTTPS fixtures passed traffic, incident and repository checks for OpenAI, Claude and DeepSeek.">
   </picture>
 </a>
 

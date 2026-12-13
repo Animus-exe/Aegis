@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="420" height="688" viewBox="0 0 420 688" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="916" viewBox="0 0 420 916" role="img" aria-labelledby="title desc">
 <title id="title">Two sessions on one IP address</title>
-<desc id="desc">A limited request received HTTP 429 and a retry after two seconds succeeded. Another session received HTTP 200. Login, TLS rejection and offline replay checks passed.</desc>
-<defs><clipPath id="bounds"><rect width="420" height="688" rx="20"/></clipPath>
+<desc id="desc">A limited request received HTTP 429 and a retry after two seconds succeeded. Another session received HTTP 200. Login, TLS rejection and offline replay checks passed. Local HTTPS fixtures passed traffic, incident and repository checks for OpenAI, Claude and DeepSeek.</desc>
+<defs><clipPath id="bounds"><rect width="420" height="916" rx="20"/></clipPath>
 <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle fill="#90dec5" opacity=".15" cx="8" cy="8" r="1"/></pattern></defs>
 <g clip-path="url(#bounds)" font-family="Arial, Helvetica, sans-serif">
-<rect x="0" y="0" width="420" height="688" rx="0" fill="#f6f9f8" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="420" height="916" rx="0" fill="#f6f9f8" stroke="none" stroke-width="1.5"/>
 <rect x="0" y="0" width="420" height="86" rx="0" fill="#0e2b36" stroke="none" stroke-width="1.5"/>
 <rect x="264.6" y="0" width="155.4" height="86" rx="0" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
 <text x="20" y="30" fill="#9cebcf" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">CONTROLLED PROVIDER</text>
@@ -46,4 +46,30 @@
 <text x="20" y="649" fill="#49616c" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0">28 traffic schedules</text>
 <text x="308" y="628" fill="#006e5d" font-size="28" font-weight="700" text-anchor="middle" letter-spacing="0">38 / 38</text>
 <text x="308" y="653" fill="#102e39" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">decisions matched</text>
-<rect x=".75" y=".75" width="418.5" height="686.5" rx="19.3" stroke="#d0dfdd" stroke-width="1.5" fill="none"/></g></svg>
+<text x="20" y="719" fill="#006e5d" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">PROVIDER CHECKS</text>
+<text x="20" y="746" fill="#49616c" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0">Local HTTPS responses · No live accounts</text>
+<text x="173" y="784" fill="#102e39" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">Traffic</text>
+<text x="258" y="784" fill="#102e39" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">Incidents</text>
+<text x="356" y="784" fill="#102e39" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">Repository</text>
+<text x="20" y="820" fill="#1c3944" font-size="17" font-weight="700" text-anchor="start" letter-spacing="0">OpenAI</text>
+<circle cx="173" cy="814" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(165 806) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="258" cy="814" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(250 806) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="356" cy="814" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(348 806) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="20" y="855" fill="#1c3944" font-size="17" font-weight="700" text-anchor="start" letter-spacing="0">Claude</text>
+<circle cx="173" cy="849" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(165 841) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="258" cy="849" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(250 841) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="356" cy="849" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(348 841) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="20" y="890" fill="#1c3944" font-size="17" font-weight="700" text-anchor="start" letter-spacing="0">DeepSeek</text>
+<circle cx="173" cy="884" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(165 876) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="258" cy="884" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(250 876) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="356" cy="884" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(348 876) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x=".75" y=".75" width="418.5" height="914.5" rx="19.3" stroke="#d0dfdd" stroke-width="1.5" fill="none"/></g></svg>

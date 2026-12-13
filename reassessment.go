@@ -58,6 +58,9 @@ func (g *guard) boundaryKey(h http.Header, client string) string {
 func (m *aiMonitor) rememberBoundary(key string, route *Route, now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.provider == nil {
+		return
+	}
 	now = advanceClock(&m.last, now)
 	h, ok := m.boundaries.rows[key]
 	if !ok && !m.boundaries.makeRoom(func(old boundaryHistory) bool { return old.successes.tick+6 <= now.Unix()/30 }) {
@@ -83,6 +86,9 @@ func (g *guard) challenge(headers http.Header, client string, private *Route) {
 	digest := maphash.String(m.seed, private.ID)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.provider == nil {
+		return
+	}
 	now := advanceClock(&m.last, g.now())
 	h := m.boundaries.rows[key]
 	prior := 0

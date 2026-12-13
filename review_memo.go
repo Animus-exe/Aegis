@@ -2,7 +2,7 @@ package main
 
 import "time"
 
-// The provider, prompt and model are fixed for the lifetime of a monitor.
+// The monitor discards the entire cache whenever credentials change.
 // A cache entry contains only the exact numeric input and validated verdict.
 // Admission state and decisions are always recomputed for the current scope.
 // All accesses take place under aiMonitor.mu.

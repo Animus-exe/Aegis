@@ -85,7 +85,8 @@ func serve(ctx context.Context, c *Config, out, stderr io.Writer) (result error)
 		}
 		repository, stopRepository := startRepository(ctx, c.Dashboard.Repository, g.ai)
 		defer stopRepository()
-		dash = &dashboard{g: g, host: addr, started: time.Now().UTC(), history: []trafficSample{}, repository: repository}
+		dash = &dashboard{g: g, host: addr, started: time.Now().UTC(), history: []trafficSample{}, repository: repository,
+			settings: providerManager{client: newAIProvider}}
 		console := &http.Server{Handler: dash, ErrorLog: quietLog, DisableGeneralOptionsHandler: true,
 			ReadTimeout: 5 * time.Second, WriteTimeout: 5 * time.Second, IdleTimeout: 15 * time.Second, MaxHeaderBytes: 4096}
 		defer console.Close()

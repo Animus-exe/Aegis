@@ -167,7 +167,7 @@
     ["suspicious", "Suspicious"], ["likely_abuse", "Likely abuse"]
   ]);
   const providers = new Map([
-    ["openai", "OpenAI"], ["anthropic", "Anthropic"],
+    ["openai", "OpenAI"], ["anthropic", "Claude (Anthropic)"],
     ["deepseek", "DeepSeek"], ["compatible", "OpenAI-compatible"]
   ]);
   const pressureTypes = new Map([
@@ -1047,6 +1047,7 @@
     chart();
     local(m);
     reviews(data.ai, data.protectionHealth);
+    providerStatus(data.providerSettings, data.ai);
     intelligence(data.intelligence);
     repository(data.repository);
     securityAssessment(data.defense);
@@ -1074,7 +1075,10 @@
   const submit = byID("signin-button");
   const reveal = byID("toggle-token");
   const requestOptions = {
-    credentials: "same-origin", cache: "no-store", mode: "same-origin", redirect: "error"
+    // Keep the real Origin on private API posts in WebKit and Firefox.
+    // A document-wide no-referrer policy can otherwise produce Origin: null.
+    credentials: "same-origin", cache: "no-store", mode: "same-origin", redirect: "error",
+    referrerPolicy: "same-origin"
   };
   function concealToken() {
     byID("token").type = "password";
@@ -1098,6 +1102,7 @@
     clearTimeout(timer);
     pending?.abort();
     pending = null;
+    providerAccess(false);
   }
   function signout(error = "", focus = true) {
     stop();
@@ -1106,6 +1111,12 @@
     clearTimeout(lockTimer);
     generation++;
     csrfToken = "";
+    providerDialog.close();
+    providerForm.reset();
+    providerSettings = null;
+    providerNotice("");
+    put("provider-summary", "");
+    put("provider-cost", "");
     sessionDeadline = renewedAt = 0;
     paused = false;
     byID("pause").disabled = false;
@@ -1218,6 +1229,143 @@
   function connection(label) {
     put("connection", label);
     byID("connection").classList.toggle("warning", label !== "Live");
+  }
+  const providerDialog = byID("provider-dialog"), providerForm = byID("provider-form");
+  const providerChoice = byID("provider-choice"), modelInput = byID("provider-model"), keyInput = byID("provider-key");
+  const modelOptions = {
+    openai: ["gpt-4.1-mini"],
+    anthropic: ["claude-haiku-5-5"],
+    deepseek: ["deepseek-flash", "deepseek-v4-pro"]
+  };
+  let providerSettings;
+
+  function providerAccess(ready) {
+    byID("provider-nav").disabled = byID("provider-open").disabled = !ready;
+    byID("provider-controls").disabled = byID("provider-remove").disabled = byID("provider-cancel").disabled = !ready;
+  }
+  function providerNotice(message, error = false) {
+    for (const id of ["provider-notice", "provider-result"]) {
+      put(id, message);
+      byID(id).classList.toggle("warning", error);
+    }
+    if (message && providerDialog.open) byID("provider-notice").scrollIntoView({block: "nearest"});
+  }
+  function selectProvider() {
+    // Always require an explicit new key when switching destinations.
+    keyInput.value = "";
+    const id = providerChoice.value, options = modelOptions[id];
+    byID("provider-models").replaceChildren(...options.map(model => new Option(model, model)));
+    modelInput.value = id === providerSettings.provider ? providerSettings.model : options[0];
+    put("provider-hint", id === "deepseek" ? "Choose deepseek-flash or deepseek-v4-pro." :
+      "Use a model ID available to your " + (id === "openai" ? "OpenAI" : "Anthropic") + " API account.");
+  }
+  function showProviderForm() {
+    const {managed, connected, provider, model, roles} = providerSettings;
+    providerForm.reset();
+    byID("provider-confirm").hidden = true;
+    byID("provider-manual").hidden = managed;
+    providerForm.hidden = !managed;
+    put("provider-summary", connected ? "Current provider · " + providers.get(provider) + " / " + model :
+      managed ? "Connect one model for all enabled AI reviews on this server." : "Dashboard key management is disabled.");
+    if (!managed) return;
+    providerChoice.value = connected ? provider : "openai";
+    selectProvider();
+    byID("provider-disconnect").hidden = !connected;
+    put("provider-save", connected ? "Test & replace" : "Test & connect");
+    put("provider-cost", "Aegis sends " + (roles === 1 ? "one test request" : "up to " + roles + " test requests") +
+      " with sample data. These checks may incur charges outside the review budget. " +
+      (connected ? "Your current connection stays active until all checks pass." : "AI reviews start as soon as the checks pass."));
+  }
+  function providerStatus(settings, ai) {
+    const current = {
+      managed: !!settings?.managed, connected: !!settings?.connected, roles: settings?.roles,
+      provider: ai.provider, model: safeModel(ai.model)
+    };
+    // Ordinary polling must not overwrite a draft. Discard it if the
+    // connection changes in another session while this dialog is open.
+    const changed = providerSettings && JSON.stringify(current) !== JSON.stringify(providerSettings);
+    providerSettings = current;
+    put("provider-link", !current.managed ? "AI provider settings" : current.connected ? "Manage API key" : "Connect AI provider");
+    if (changed && providerDialog.open) showProviderForm();
+    providerAccess(true);
+  }
+  byID("provider-nav").onclick = byID("provider-open").onclick = () => {
+    if (!providerSettings || !csrfToken || paused) return;
+    if (Date.now() >= sessionDeadline) return logout("Your session expired. Sign in again.");
+    showProviderForm();
+    providerNotice("");
+    providerDialog.showModal();
+    if (providerSettings.managed) providerChoice.focus();
+  };
+  byID("provider-close").onclick = () => providerDialog.close();
+  providerDialog.onclose = () => { if (!providerDialog.open) providerForm.reset(); };
+  providerChoice.onchange = () => {
+    selectProvider();
+    providerNotice("");
+  };
+  byID("provider-disconnect").onclick = () => {
+    providerForm.reset();
+    providerForm.hidden = true;
+    byID("provider-confirm").hidden = false;
+    providerNotice("");
+    byID("provider-cancel").focus();
+  };
+  byID("provider-cancel").onclick = () => {
+    showProviderForm();
+    providerNotice("");
+    byID("provider-disconnect").focus();
+  };
+  byID("provider-remove").onclick = () => updateProvider("disconnect");
+  providerForm.onsubmit = event => {
+    event.preventDefault();
+    const model = modelInput.value.trim();
+    if (!safeModel(model) || (providerChoice.value === "deepseek" && !modelOptions.deepseek.includes(model))) {
+      providerNotice("Enter a valid model ID for this provider.", true);
+      modelInput.focus();
+      return;
+    }
+    void updateProvider("connect");
+  };
+  async function updateProvider(action) {
+    if (!providerSettings?.managed || !csrfToken || paused || byID("provider-controls").disabled) return;
+    if (Date.now() >= sessionDeadline) return logout("Your session expired. Sign in again.");
+    const connect = action === "connect";
+    stop();
+    const controller = new AbortController();
+    pending = controller;
+    challengeButton.disabled = checkButton.disabled = byID("pause").disabled = true;
+    reviewControls(false);
+    providerNotice(connect ? "Checking the model for each enabled role…" : "Removing the saved key…");
+    const timeout = setTimeout(() => controller.abort(), 50000);
+    try {
+      const request = fetch("/api/provider", {
+        ...requestOptions, method: "POST", signal: controller.signal,
+        headers: {"Content-Type": "application/json", "X-Aegis-CSRF-Token": csrfToken},
+        body: JSON.stringify(connect ? {action, provider: providerChoice.value, model: modelInput.value.trim(),
+          key: keyInput.value.trim()} : {action})
+      });
+      keyInput.value = "";
+      const response = await request;
+      if (pending !== controller) return;
+      if (response.status === 401 || response.status === 403) return signout("Your session was rejected. Sign in again.");
+      if (response.status === 204) {
+        providerNotice(connect ? "Connection verified. AI reviews are enabled." : "Key removed. Local rules remain active.");
+      } else {
+        const result = await response.json();
+        if (pending === controller) providerNotice(result.error || "The provider settings could not be saved.", true);
+      }
+    } catch {
+      if (pending === controller) providerNotice("Could not confirm the change. Check your connection before retrying.", true);
+    } finally {
+      clearTimeout(timeout);
+      if (pending === controller) {
+        keyInput.value = "";
+        pending = null;
+        byID("pause").disabled = false;
+        repoButton();
+        refresh();
+      }
+    }
   }
   // Serialize dashboard mutations with polling. A stale status response
   // cannot override a completed change or restore controls after logout.
@@ -1371,6 +1519,7 @@
       if (pending !== controller) return;
       if (byID("workspace").hidden) logout("Cannot reach the dashboard. Try again.");
       else {
+        providerAccess(false);
         challengeButton.disabled = true;
         reviewControls(false);
         connection("Stale · retrying");

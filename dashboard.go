@@ -35,6 +35,7 @@ type dashboard struct {
 	last       trafficSample
 	history    []trafficSample
 	auth       dashboardAuth
+	settings   providerManager
 }
 
 func (d *dashboard) sample(now time.Time) {
@@ -70,13 +71,14 @@ func (d *dashboard) status(w http.ResponseWriter) {
 		Metrics          Metrics               `json:"metrics"`
 		History          []trafficSample       `json:"history"`
 		AI               aiStatus              `json:"ai"`
+		ProviderSettings providerSettings      `json:"providerSettings"`
 		ProtectionHealth *protectionHealth     `json:"protectionHealth,omitempty"`
 		Repository       *repositoryStatus     `json:"repository,omitempty"`
 		ProtectionEvents protectionEventStatus `json:"protectionEvents"`
 		Site             dashboardSite         `json:"site"`
 		Protection       protectionStatus      `json:"protection"`
 		Defense          defenseStatus         `json:"defense"`
-	}{d.g.intelligence.status(now), version, d.g.config.Mode, d.started, now, d.g.snapshot(), history, ai, d.g.protectionHealth(now), repo, events, d.site(), d.g.protection(), defense})
+	}{d.g.intelligence.status(now), version, d.g.config.Mode, d.started, now, d.g.snapshot(), history, ai, d.providerSettings(ai), d.g.protectionHealth(now), repo, events, d.site(), d.g.protection(), defense})
 }
 
 // Only this dedicated loopback listener serves the embedded console.
@@ -98,12 +100,13 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	const feedbackPath = "/api/incidents/feedback"
+	const providerPath = "/api/provider"
 	const checkPath = "/api/repository/check"
 	const enablePath = "/api/challenges/enable"
 	const disablePath = "/api/challenges/disable"
 	switchRequest := r.URL.Path == enablePath || r.URL.Path == disablePath
 	method := http.MethodGet
-	if switchRequest || r.URL.Path == feedbackPath || r.URL.Path == checkPath || r.URL.Path == "/api/login" || r.URL.Path == "/api/logout" {
+	if switchRequest || r.URL.Path == providerPath || r.URL.Path == feedbackPath || r.URL.Path == checkPath || r.URL.Path == "/api/login" || r.URL.Path == "/api/logout" {
 		method = http.MethodPost
 	}
 	if r.Method != method {
@@ -137,7 +140,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.session(w, r)
 	case "/api/logout":
 		d.logout(w, r)
-	case "/api/status", feedbackPath, checkPath, enablePath, disablePath:
+	case "/api/status", providerPath, feedbackPath, checkPath, enablePath, disablePath:
 		if code := d.authorize(r, method == http.MethodPost); code != 0 {
 			if code == http.StatusUnauthorized {
 				h.Set("WWW-Authenticate", `Bearer realm="Aegis dashboard"`)
@@ -146,6 +149,10 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if method == http.MethodPost {
+			if r.URL.Path == providerPath {
+				d.changeProvider(w, r)
+				return
+			}
 			if r.URL.Path == feedbackPath {
 				d.submitFeedback(w, r)
 				return

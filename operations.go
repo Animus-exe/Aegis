@@ -29,10 +29,11 @@ type AIConfig struct {
 	AllowAddressEnforcement bool     `json:"allowAddressEnforcement,omitempty"`
 	SessionCookie           bool     `json:"sessionCookie,omitempty"`
 	Action                  string   `json:"action"`
-	Provider                string   `json:"provider"`
-	Model                   string   `json:"model"`
+	Provider                string   `json:"provider,omitempty"`
+	Model                   string   `json:"model,omitempty"`
 	Endpoint                string   `json:"endpoint,omitempty"`
-	KeyFile                 string   `json:"keyFile"`
+	KeyFile                 string   `json:"keyFile,omitempty"`
+	DashboardFile           string   `json:"dashboardFile,omitempty"`
 	RouteIDs                []string `json:"routeIds,omitempty"`
 	Confidence              int      `json:"minConfidence"`
 	Cooldown                int      `json:"cooldownSeconds"`
@@ -79,7 +80,9 @@ func (a *AIConfig) UnmarshalJSON(data []byte) error {
 	switch {
 	case a.Action != "observe" && a.Action != "throttle":
 		return errors.New("select observe or throttle explicitly, or omit ai to disable reviews")
-	case !secretPath(a.KeyFile):
+	case fields["dashboardFile"] && !secretPath(a.DashboardFile):
+		return errors.New("dashboardFile must be a clean absolute path")
+	case !fields["dashboardFile"] && !secretPath(a.KeyFile):
 		return errors.New("keyFile must be a clean absolute path")
 	case a.Confidence < 80 || a.Confidence > 100:
 		return errors.New("minConfidence must be 80 to 100")
@@ -96,6 +99,15 @@ func (a *AIConfig) UnmarshalJSON(data []byte) error {
 	}
 	if err := checkList(a.RouteIDs, "routeIds"); err != nil {
 		return err
+	}
+	if a.DashboardFile != "" {
+		for _, field := range []string{"provider", "model", "keyFile", "endpoint", "repositoryModel", "incidentModel"} {
+			if fields[field] {
+				return errors.New("dashboardFile manages the provider, credential and model for all enabled roles")
+			}
+		}
+		a.Provider = ""
+		return nil
 	}
 	switch a.Provider {
 	case "chatgpt":
@@ -169,15 +181,14 @@ func (c *Config) validateOperations() error {
 		if a.SessionCookie && !strings.HasPrefix(c.PublicOrigin, "https://") {
 			return errors.New("ai.sessionCookie requires a public HTTPS origin")
 		}
-		if c.Dashboard != nil && a.KeyFile == c.Dashboard.TokenFile {
+		if a.DashboardFile != "" && c.Dashboard == nil {
+			return errors.New("ai.dashboardFile requires a private dashboard")
+		}
+		if c.Dashboard != nil && (a.KeyFile == c.Dashboard.TokenFile || a.DashboardFile == c.Dashboard.TokenFile) {
 			return errors.New("use separate dashboard and AI credentials")
 		}
-		target, _ := url.Parse(a.providerURL())
-		for _, raw := range []string{c.UpstreamOrigin, c.PublicOrigin} {
-			origin, _ := url.Parse(raw)
-			if strings.TrimSuffix(target.Hostname(), ".") == strings.TrimSuffix(origin.Hostname(), ".") && target.Port() == origin.Port() {
-				return errors.New("use a separate inference service")
-			}
+		if a.DashboardFile == "" && !c.separateProvider(a.providerURL()) {
+			return errors.New("use a separate inference service")
 		}
 		selected := 0
 		for i := range c.Routes {
@@ -192,10 +203,25 @@ func (c *Config) validateOperations() error {
 	return nil
 }
 
+func (c *Config) separateProvider(endpoint string) bool {
+	target, err := url.Parse(endpoint)
+	if err != nil || target.Hostname() == "" {
+		return false
+	}
+	for _, raw := range []string{c.UpstreamOrigin, c.PublicOrigin} {
+		origin, err := url.Parse(raw)
+		if err != nil || strings.EqualFold(strings.TrimSuffix(target.Hostname(), "."), strings.TrimSuffix(origin.Hostname(), ".")) && target.Port() == origin.Port() {
+			return false
+		}
+	}
+	return true
+}
+
 // Secret bytes never become part of Config, a log message or dashboard data.
 type localSecrets struct {
-	key       string
-	dashboard [sha256.Size]byte
+	key             string
+	provider, model string
+	dashboard       [sha256.Size]byte
 }
 
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._~+/-]{12,512}={0,2}$`)
@@ -271,7 +297,7 @@ func (c *Config) readSecret(file string) (string, error) {
 
 func (c *Config) loadSecrets() (localSecrets, error) {
 	var s localSecrets
-	if c.AI != nil {
+	if c.AI != nil && c.AI.DashboardFile == "" {
 		key, err := c.readSecret(c.AI.KeyFile)
 		if err != nil {
 			return s, fmt.Errorf("AI key: %w", err)
@@ -288,6 +314,15 @@ func (c *Config) loadSecrets() (localSecrets, error) {
 			return s, errors.New("generate a separate dashboard token with --dashboard-token")
 		}
 		s.dashboard = sha256.Sum256([]byte(token))
+		if c.AI != nil && c.AI.DashboardFile != "" {
+			saved, err := c.readDashboardProvider(s.dashboard)
+			if err != nil {
+				return s, err
+			}
+			if saved != nil {
+				s.key, s.provider, s.model = saved.Key, saved.Provider, saved.Model
+			}
+		}
 	}
 	return s, nil
 }

@@ -63,9 +63,16 @@ func (g *guard) protectionHealth(now time.Time) *protectionHealth {
 	}
 	if c := m.cfg; c != nil {
 		h.DailyLimit, h.MinuteLimit = c.DailyLimit, c.MinuteLimit
-		switch c.Provider {
+		provider := c.Provider
+		if c.DashboardFile != "" {
+			if m.provider == nil {
+				return nil
+			}
+			provider = m.provider.provider
+		}
+		switch provider {
 		case "compatible", "openai", "anthropic", "deepseek":
-			h.Provider = c.Provider
+			h.Provider = provider
 		}
 	}
 	switch {

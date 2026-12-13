@@ -93,6 +93,7 @@ type aiWindow struct {
 }
 
 type aiJob struct {
+	provider  *aiProvider
 	remaining time.Duration
 	reuse     *aiVerdict
 	challenge *challengeReview
@@ -149,6 +150,8 @@ type aiMonitor struct {
 	cfg               *AIConfig
 	enforce           bool
 	provider          *aiProvider
+	cancelProvider    context.CancelFunc
+	advisory          *aiProvider
 	counters          *counters
 	jobs              chan aiJob
 	wake              chan struct{}
@@ -169,11 +172,63 @@ func newAIMonitor(c *Config, counts *counters, key string) *aiMonitor {
 	if c.AI == nil {
 		return nil
 	}
-	return &aiMonitor{seed: maphash.MakeSeed(), agents: configuredAgents(c), rows: newClientTable[*aiWindow](c.MaxTrackedClients),
+	m := &aiMonitor{seed: maphash.MakeSeed(), agents: configuredAgents(c), rows: newClientTable[*aiWindow](c.MaxTrackedClients),
 		boundaries: newClientTable[boundaryHistory](c.MaxTrackedClients),
 		history:    newClientTable[successHistory](c.MaxTrackedClients), pacing: make(map[*aiWindow]time.Time),
-		cfg: c.AI, enforce: c.Mode == "enforce" && c.AI.Action == "throttle", provider: newAIProvider(c.AI, key),
+		cfg: c.AI, enforce: c.Mode == "enforce" && c.AI.Action == "throttle",
 		counters: counts, jobs: make(chan aiJob, 16), wake: make(chan struct{}, 1), running: make(map[string]bool)}
+	if c.AI.DashboardFile == "" {
+		m.provider = newAIProvider(c.AI, key)
+	} else if key != "" {
+		m.switchProvider(newAIProvider(c.AI, key))
+	}
+	return m
+}
+
+// Install a validated dashboard provider as one immutable generation. Workers
+// keep their old slot until they exit, but cannot publish a superseded result.
+// Local policy, counters and spending limits survive all credential changes.
+func (m *aiMonitor) switchProvider(p *aiProvider) {
+	m.mu.Lock()
+	previous := m.provider
+	if m.cancelProvider != nil {
+		m.cancelProvider()
+		m.cancelProvider = nil
+	}
+	model := ""
+	if p != nil {
+		active := *p
+		active.lifetime, m.cancelProvider = context.WithCancel(context.Background())
+		m.provider = &active
+		model = active.model
+	} else {
+		m.provider = nil
+		// Disconnect explicitly retires AI limits. Replacing credentials
+		// leaves existing short restrictions to expire on schedule.
+		m.rows = newClientTable[*aiWindow](m.rows.max)
+		m.boundaries = newClientTable[boundaryHistory](m.boundaries.max)
+		m.history = newClientTable[successHistory](m.history.max)
+		clear(m.pacing)
+		m.cooldowns = nil
+	}
+	for len(m.jobs) > 0 {
+		<-m.jobs
+		m.agents[trafficAgent].skip("canceled")
+	}
+	m.pressure = nil
+	m.reviews = reviewMemo{}
+	m.decisions = nil
+	m.paused, m.failure, m.timedOut = time.Time{}, "", false
+	for i := range m.agents {
+		if m.agents[i].Enabled {
+			m.agents[i].Model = model
+			m.agents[i].LastOutcome = ""
+		}
+	}
+	m.mu.Unlock()
+	if previous != nil {
+		previous.close()
+	}
 }
 
 // The first byte is a scope tag, followed by a process-keyed digest. A
@@ -230,6 +285,9 @@ func (m *aiMonitor) record(route *Route, key, path, kind string, now time.Time, 
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.provider == nil {
+		return
+	}
 	now = advanceClock(&m.last, now)
 	row := m.rows.rows[key]
 	if kind == "success" {
@@ -348,7 +406,7 @@ func (m *aiMonitor) submit(route *Route, key string, row *aiWindow, now time.Tim
 }
 
 func (m *aiMonitor) queueReview(route *Route, key string, row *aiWindow, now time.Time, candidate *challengeReview) bool {
-	if row.evidence.ReviewNumber >= 3 {
+	if m.provider == nil || row.evidence.ReviewNumber >= 3 {
 		return false
 	}
 	// Count attempts even when the queue is full to bound work in a surge.
@@ -389,7 +447,7 @@ func (m *aiMonitor) notify() {
 // All reviewers reserve under m.mu just before dispatch. Failed calls
 // consume the same rolling and daily budgets as successful calls.
 func (m *aiMonitor) reserveCall(now time.Time) string {
-	if m.paused.After(now) {
+	if m.provider == nil || m.paused.After(now) {
 		return "paused"
 	}
 	day := now.UTC().Truncate(24 * time.Hour)
@@ -453,6 +511,7 @@ func (m *aiMonitor) next(now time.Time) (job aiJob, ok bool) {
 			}
 			// Snapshot the remaining policy time under the monitor lock.
 			// Time spent in the queue counts against this job's lifetime.
+			j.provider = m.provider
 			j.remaining = min(j.deadline.Sub(now), j.window.expires.Sub(now))
 			if j.evidence.PaceRefusals > 0 {
 				j.remaining = min(j.remaining, j.window.pace.until.Sub(now))
@@ -473,8 +532,8 @@ func (m *aiMonitor) reserveRepository(now time.Time) string {
 	return m.reserveAdvisory(repositoryAgent, now)
 }
 
-func (m *aiMonitor) finishRepository(now time.Time, err error) {
-	m.finishAdvisory(repositoryAgent, now, err)
+func (m *aiMonitor) finishRepository(now time.Time, err error) bool {
+	return m.finishAdvisory(repositoryAgent, now, err)
 }
 
 // A previously dispatched call may complete after another triggers
@@ -507,6 +566,11 @@ func (m *aiMonitor) finish(j aiJob, v aiVerdict, err error, now time.Time) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.running, j.key)
+	if j.provider != nil && j.provider != m.provider {
+		m.agents[trafficAgent].skip("canceled")
+		m.notify()
+		return
+	}
 	now = advanceClock(&m.last, now)
 	outcome, check := "watch", "model_watch"
 	var end *time.Time
@@ -625,9 +689,9 @@ func (g *guard) startAI(parent context.Context) func() {
 				} else {
 					call, stop := context.WithTimeout(ctx, job.remaining)
 					if job.challenge != nil {
-						verdict, err = m.provider.reviewReading(call, job.evidence)
+						verdict, err = job.provider.reviewReading(call, job.evidence)
 					} else {
-						verdict, err = m.provider.review(call, job.evidence)
+						verdict, err = job.provider.review(call, job.evidence)
 					}
 					if call.Err() == context.DeadlineExceeded {
 						// The evidence expired. This says nothing about the
@@ -645,14 +709,17 @@ func (g *guard) startAI(parent context.Context) func() {
 	return func() {
 		cancel()
 		workers.Wait()
-		m.provider.close()
 		m.mu.Lock()
+		p := m.provider
 		clear(m.running)
 		clear(m.reviews.pending)
 		for len(m.jobs) > 0 {
 			<-m.jobs
 		}
 		m.mu.Unlock()
+		if p != nil {
+			p.close()
+		}
 	}
 }
 
@@ -681,6 +748,13 @@ func (m *aiMonitor) status(now time.Time) aiStatus {
 	if !m.enforce {
 		s.Action = "observe"
 	}
+	if m.cfg.DashboardFile != "" {
+		if m.provider == nil {
+			s.Provider, s.Model, s.Action, s.Health = "", "", "off", "off"
+		} else {
+			s.Provider, s.Model = m.provider.provider, m.provider.model
+		}
+	}
 	if m.paused.After(now) {
 		end := m.paused.UTC()
 		s.PausedUntil = &end
@@ -692,6 +766,12 @@ func (m *aiMonitor) status(now time.Time) aiStatus {
 	s.ActiveCooldowns = m.active(now)
 	s.ActivePacing = len(m.pacing)
 	s.Agents = m.agents
+	if s.Action == "off" {
+		for i := range s.Agents {
+			s.Agents[i].Enabled = false
+			s.Agents[i].Model = ""
+		}
+	}
 	s.Agents[trafficAgent].Active = len(m.running)
 	slices.Reverse(s.Decisions)
 	return s

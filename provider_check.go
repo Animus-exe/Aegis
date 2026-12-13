@@ -7,7 +7,7 @@ import (
 	"io"
 )
 
-// Only --check-provider invokes this explicit, potentially billable check.
+// The CLI and the private dashboard share this explicit, potentially billable check.
 // Use a dedicated client and the same prompts and validators as live reviews.
 // No guard, history worker, repository scan or admission state is involved.
 func checkProvider(ctx context.Context, c *Config, secrets localSecrets, out io.Writer) error {
@@ -15,8 +15,12 @@ func checkProvider(ctx context.Context, c *Config, secrets localSecrets, out io.
 		return errors.New("AI review is disabled. Configure ai before running --check-provider")
 	}
 	if secrets.key == "" {
+		if c.AI.DashboardFile != "" {
+			return errors.New("connect a provider in the private dashboard first")
+		}
 		return errors.New("missing provider key. Check ai.keyFile and service account permissions")
 	}
+	c = c.effectiveProvider(secrets)
 	p := newAIProvider(c.AI, secrets.key)
 	defer p.close()
 	return p.checkRoles(ctx, configuredAgents(c), out)

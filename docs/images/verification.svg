@@ -1,10 +1,10 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="960" height="595" viewBox="0 0 960 595" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="798" viewBox="0 0 960 798" role="img" aria-labelledby="title desc">
 <title id="title">Session isolation and verification results</title>
-<desc id="desc">With a controlled provider, a paced visitor received HTTP 429 with no origin request. A second session at the same IP received HTTP 200. The first session retried successfully after two seconds. A failed certificate check sent zero HTTP requests. Login passed in three runs. All 38 recorded decisions matched across 28 offline schedules.</desc>
-<defs><clipPath id="bounds"><rect width="960" height="595" rx="20"/></clipPath>
+<desc id="desc">With a controlled provider, a paced visitor received HTTP 429 with no origin request. A second session at the same IP received HTTP 200. The first session retried successfully after two seconds. A failed certificate check sent zero HTTP requests. Login passed in three runs. All 38 recorded decisions matched across 28 offline schedules. Local HTTPS fixtures passed traffic, incident and repository checks for OpenAI, Claude and DeepSeek.</desc>
+<defs><clipPath id="bounds"><rect width="960" height="798" rx="20"/></clipPath>
 <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle fill="#90dec5" opacity=".15" cx="8" cy="8" r="1"/></pattern></defs>
 <g clip-path="url(#bounds)" font-family="Arial, Helvetica, sans-serif">
-<rect x="0" y="0" width="960" height="595" rx="0" fill="#f6f9f8" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="960" height="798" rx="0" fill="#f6f9f8" stroke="none" stroke-width="1.5"/>
 <rect x="0" y="0" width="960" height="83" rx="0" fill="#0e2b36" stroke="none" stroke-width="1.5"/>
 <rect x="604.8" y="0" width="355.2" height="83" rx="0" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
 <text x="30" y="52" fill="#ffffff" font-size="29" font-weight="700" text-anchor="start" letter-spacing="0">Two sessions on one IP address</text>
@@ -98,4 +98,30 @@
 <text x="456" y="563" fill="#49616c" font-size="16" font-weight="400" text-anchor="middle" letter-spacing="0">Consistency with recorded responses</text>
 <text x="819" y="529" fill="#006e5d" font-size="31" font-weight="700" text-anchor="middle" letter-spacing="0">38 / 38</text>
 <text x="819" y="557" fill="#1c3944" font-size="17" font-weight="700" text-anchor="middle" letter-spacing="0">decisions matched</text>
-<rect x=".75" y=".75" width="958.5" height="593.5" rx="19.3" stroke="#d0dfdd" stroke-width="1.5" fill="none"/></g></svg>
+<text x="29" y="632" fill="#006e5d" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">PROVIDER CHECKS</text>
+<text x="930" y="632" fill="#49616c" font-size="17" font-weight="400" text-anchor="end" letter-spacing="0">Local HTTPS responses · No live accounts</text>
+<text x="387" y="667" fill="#102e39" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0">Traffic</text>
+<text x="596" y="667" fill="#102e39" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0">Incidents</text>
+<text x="805" y="667" fill="#102e39" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0">Repository</text>
+<text x="30" y="700" fill="#1c3944" font-size="18" font-weight="700" text-anchor="start" letter-spacing="0">OpenAI</text>
+<circle cx="387" cy="694" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(379 686) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="596" cy="694" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(588 686) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="805" cy="694" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(797 686) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="30" y="734" fill="#1c3944" font-size="18" font-weight="700" text-anchor="start" letter-spacing="0">Claude (Anthropic)</text>
+<circle cx="387" cy="728" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(379 720) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="596" cy="728" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(588 720) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="805" cy="728" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(797 720) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="30" y="768" fill="#1c3944" font-size="18" font-weight="700" text-anchor="start" letter-spacing="0">DeepSeek</text>
+<circle cx="387" cy="762" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(379 754) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="596" cy="762" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(588 754) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="805" cy="762" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(797 754) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x=".75" y=".75" width="958.5" height="796.5" rx="19.3" stroke="#d0dfdd" stroke-width="1.5" fill="none"/></g></svg>
