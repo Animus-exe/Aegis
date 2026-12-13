@@ -8,6 +8,24 @@ Visitor → Nginx (HTTPS) → Aegis (127.0.0.1:8787) → application (127.0.0.1:
 
 Keep both backend ports private, including on IPv6. Use this layout only where local processes are trusted. Any process that can reach the proxy on loopback can supply the client address. The example assumes visitors connect directly to Nginx. If you use a CDN or load balancer, configure Nginx to trust client addresses only from that upstream network first.
 
+## Guided installation
+
+For an application that already enforces login and user permissions, follow [Install](../README.md#install). The [guided installer](../install.sh) is for a fresh Linux system with Bash, curl, tar, sha256sum, sudo, systemd, Nginx and the standard user management utilities. It checks the selected package, asks for your site and model settings, and installs the service and dashboard. It leaves your Nginx configuration in place.
+
+| Prompt | What to supply |
+| --- | --- |
+| Public site | The hostname visitors use, such as `shop.example.org`. The installer adds HTTPS if omitted. |
+| Private application URL | The URL Nginx currently uses for your application, such as `http://127.0.0.1:8080`. |
+| Provider and model | Choose a provider from the [table below](#generate-a-site-configuration). Enter the exact model ID available to your account. Compatible services also need the full HTTPS endpoint. |
+| Action | `throttle` automatically applies qualified session limits. `observe` records proposed actions. Local rules enforce in both modes. |
+| Approval and key | Confirm the app controls its own permissions. Supply the API key at the hidden prompt. Keep it out of the command line. |
+
+Use `bash aegis-install.sh --preview` to inspect the generated configuration before installing. From a source checkout with Go installed, use `bash install.sh --from-source --preview`. The preview can download the package or dependencies. It makes no provider requests and writes no service files.
+
+After guided installation, skip the manual setup below. Optionally [check the provider](#verify-model-access), then [verify the local service](#verify-the-local-service) and [connect Nginx](#connect-nginx). For dashboard access, use the [SSH tunnel](../README.md#dashboard). The guided installer already created the dashboard token.
+
+If installation stops partway through, inspect the error and any created files before retrying. The installer refuses to overwrite an existing Aegis account, installation or saved history. Keep credentials and state when [upgrading or rolling back](#change-or-roll-back).
+
 ## Build and install
 
 Run these commands from the source root on the target host with the Go version specified in [go.mod](../go.mod). Stop if a step fails.
@@ -106,7 +124,7 @@ A strict public route needs a rejecting contract and an exact match or explicit 
 
 ## Provision the provider key
 
-If you generated the configuration in the [project README](../README.md#protect-your-site), use its existing `$config_dir` after the build and install steps above. Review the JSON and confirm the site, model, credential paths and scope. Keep service files outside the checkout and web root.
+For manual installation, use the `$config_dir` from [configuration setup](#generate-a-site-configuration). Review the JSON and confirm the site, model, credential paths and scope. Keep service files outside the checkout and web root.
 
 Use a protected file from your secret manager as standard input. Replace the input path below. The key creation command refuses to overwrite an existing file. Set a provider-side spending limit before making requests.
 
@@ -138,6 +156,8 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now aegis.service
 sudo systemctl status aegis.service --no-pager
 ```
+
+### Verify the local service
 
 The unit creates `/var/lib/aegis` for history. It runs an offline configuration check at startup. Provider availability never gates service startup, though the key file must be readable and valid. Verify a known read before switching traffic. Change the host and path to match your site.
 

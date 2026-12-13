@@ -1,118 +1,158 @@
-# Aegis
+![Aegis — Autonomous AI protection for websites and APIs](docs/images/aegis.svg)
 
-**Autonomous AI protection for websites and HTTP APIs.** Aegis runs between your HTTPS reverse proxy and your application. It enforces access rules on every request, asks a model to review suspicious patterns in the background, and can slow a session down or give it a temporary cooldown without waiting for an operator.
+<p align="center">
+  <strong><a href="#install">Install</a></strong> &nbsp;·&nbsp;
+  <a href="#dashboard">Dashboard</a> &nbsp;·&nbsp;
+  <a href="#how-protection-works">How it works</a> &nbsp;·&nbsp;
+  <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
+  <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.19.0">Downloads ↗</a>
+</p>
 
-Developed and maintained by [vurzumm](https://github.com/Animus-exe).
+**Aegis runs between Nginx and your app as a single Go binary.** It checks each request locally and reviews suspicious patterns with AI in the background. It can slow one session while other visitors on the same IP keep browsing.
 
-[Deploy on Linux](deploy/README.md) · [Configure access](#choose-who-controls-access) · [Monitor protection](OPERATIONS.md#verify-autonomous-protection) · [Benchmarks](#benchmarks) · [MIT license](LICENSE)
+[![Aegis dashboard showing live request volume, active restrictions, security warnings and AI call usage](docs/images/overview.png)](docs/images/overview.png)
 
-```text
-Visitor ── HTTPS ──► Nginx ──► Aegis ──► Private application
-                                 │
-                                 ├── Numeric summaries ──► AI provider
-                                 ├── Incident history on disk
-                                 └── Operator dashboard on loopback (optional)
-```
+<p align="center"><sub>Aegis 0.19.0 · The dashboard captures use illustrative traffic and model responses.</sub></p>
 
-## Protect your site
+## Install
 
-Each Aegis process protects one site. The supported layout uses a trusted Nginx server on the same host, an existing HTTPS domain and a private application. The [installation guide](deploy/README.md) covers the service account, API key, systemd unit, Nginx settings, verification and rollback.
+**Linux x86-64 or ARM64 · No Go installation required**
 
-Build **Aegis 0.19.0** with Go 1.26.12 or later from the source root.
+Use a fresh host with systemd, sudo, Bash and an existing Nginx HTTPS site. Your application must already handle login and permissions. For an internal service or a mix of public and private routes, use the [access policy guide](deploy/README.md#strict-route-policy).
 
-```sh
-go mod download
-go mod verify
-CGO_ENABLED=0 go build -trimpath -buildvcs=false -o aegis .
-./aegis --version
-./aegis --init-autonomous --help
-```
+### 1. Run the guided installer
 
-For an application that already handles sign-in and authorization, generate an enforcing configuration. Replace the example origins and enter a model ID available to your provider account. The prompt asks for the **model name only**. Keep the key in a separate file on the server.
+Run as a regular user from a private directory. The first check verifies the [installer](install.sh). The installer then detects your CPU and verifies the matching Linux package.
 
 ```sh
-umask 077
-printf 'OpenAI API model ID: '
-read -r model
-config_dir="$(mktemp -d)" &&
-./aegis --init-autonomous \
-  --public https://site.example --upstream http://127.0.0.1:8080 \
-  --app-auth --provider openai --model "$model" \
-  > "$config_dir/config.json" &&
-printf 'Review %s/config.json before installation.\n' "$config_dir"
+url=https://github.com/Animus-exe/Aegis/releases/download/v0.19.0
+sha=00441e0c791e6a7b8d6152b159dc005b9f0c070357b735c40a29e5ac1b18a529
+curl -fsSL "$url/install.sh" -o aegis-install.sh &&
+echo "$sha  aegis-install.sh" | sha256sum -c - &&
+bash aegis-install.sh
 ```
 
-Generation is offline. It leaves the running site unchanged. [Install the configuration and connect Nginx](deploy/README.md#provision-the-provider-key) to put requests through Aegis. Keep the application unreachable from the public network. To stage the rollout, add `--observe` before the output redirection. It keeps local enforcement active and records AI recommendations without applying them. Both modes can incur provider charges once running.
+Enter your domain, private app URL, provider and model ID. Choose **throttle** for automatic session limits or **observe** to review proposed AI actions first. Both modes enforce local rules and can incur provider charges. The API key prompt hides your input.
 
-### Choose who controls access
+The installer starts Aegis on `127.0.0.1:8787` and its private dashboard on `127.0.0.1:8788`. Your public traffic stays on its current route.
 
-| Choice | Use when | What happens |
-| --- | --- | --- |
-| `--app-auth` | The application already protects every sensitive route | Aegis allows common methods across the site subject to local controls. The application remains responsible for login, roles and record access. |
-| `--policy /absolute/routes.json` | You can enumerate all allowed routes and inputs | Aegis rejects unlisted paths. Add `--gateway-token /new/absolute/file` for private routes that use a separate gateway credential. |
-| `--init-private` | Every route requires a gateway credential | This separate initializer creates a private-only policy with local enforcement. Automatic AI traffic limits require a public route. |
+<details>
+<summary><strong>Preview settings, download packages or build from source</strong></summary>
 
-**Never use `--app-auth` to expose an internal service that trusts every incoming request.** Aegis cannot infer which records or operations belong to a user. The [mixed-site walkthrough](deploy/README.md#strict-route-policy) shows how to add a private route alongside public pages and assets.
+To inspect the generated configuration before installation, run `bash aegis-install.sh --preview` after verifying the script. Preview skips the key prompt and system changes.
 
-## What Aegis does automatically
-
-1. **Check the request locally.** Enforce path rules, credentials, methods, size limits and capacity. Use a strict policy for query and JSON validation, route-specific limits and shared budgets.
-2. **Review patterns in the background.** Repeated violations, access denials or pressure can trigger a review. The model receives a fixed prompt and numeric summaries. Request bodies, URLs, cookies, addresses and credentials stay out of the prompt. Requests continue through local checks while the model responds.
-3. **Apply a bounded response.** The generated profile requires local corroboration, at least eight suspicious signals and model confidence of at least 90 out of 100. A qualifying decision allows one request every two seconds for 20 seconds. Three early retries and a second qualifying review can trigger a 60-second cooldown. Early requests receive HTTP 429 with `Retry-After`. Limits expire automatically.
-4. **Keep an incident history.** Aegis groups related events, learns traffic baselines and retains aggregate incident history for 30 days by default. The incident reviewer advises the operator. Only traffic decisions can change admission.
-
-The default AI scope is a signed visitor session on a public route. A limit can affect valid requests in that session. Without a returned cookie, address-based AI limits apply only to requests that already violate policy. Local IP and site budgets can still affect other visitors. Ordinary successful reading alone does not trigger traffic review in this profile.
-
-If the provider fails or reaches a budget, local rules and existing time-limited restrictions continue. The model cannot grant access, execute commands, edit policy or issue permanent bans.
-
-## Verify and operate
-
-With the [service files installed](deploy/README.md), run these commands as the service user.
-
-```sh
-sudo -u aegis /opt/aegis/aegis --check-server /etc/aegis/config.json
-sudo -u aegis /opt/aegis/aegis --incidents /etc/aegis/config.json
-```
-
-The first checks configuration and local credentials offline. The second reads committed history. Use [the explicit provider check](deploy/README.md#verify-model-access) to verify account access and response format. Check the dashboard or `protectionHealth` in the service journal to confirm a fresh traffic review. A quiet site can show **Unverified** while local controls are active.
-
-| Guide | Use it to |
+| Linux package | Download |
 | --- | --- |
-| [Operations](OPERATIONS.md) | Tune routes and budgets, open the dashboard, manage keys and roll back automatic action |
-| [AI reviewers](AGENTS-GUIDE.md) | Select providers and models, separate traffic actions from incident and repository advice |
-| [Incident history](INTELLIGENCE.md) | Inspect evidence, confirm findings, correct false positives and manage retention |
-| [Policy simulation](simulation.md) | Compare proposed changes against synthetic visits offline |
-| [Multiple instances](COORDINATION.md) | Share history, detect policy drift and recover from coordinator outages |
+| Intel or AMD · x86-64 | [aegis-0.19.0-linux-amd64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.19.0/aegis-0.19.0-linux-amd64.tar.gz) |
+| ARM · 64-bit | [aegis-0.19.0-linux-arm64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.19.0/aegis-0.19.0-linux-arm64.tar.gz) |
+| SHA-256 checksums | [SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/download/v0.19.0/SHA256SUMS) |
 
-## Deployment limits
+With Git and Go 1.26.12 or later, build the same release locally and run the guided setup.
 
-- Aegis forwards HTTP/1.1 to one origin. The defaults are a 1 MiB buffered request body and a 15-second timeout. It rejects protocol upgrades, CONNECT and trailers. Plan separately for WebSockets and long-lived streams.
-- The signed `__Host-aegis-visit` cookie lasts 15 minutes. Issuance sets `Cache-Control: private, no-store`. Verify caching, redirects, authentication and write operations before cutover.
-- Restrict access to the origin and loopback listeners. Aegis operates at the HTTP layer. It cannot absorb upstream link saturation, repair application vulnerabilities or secure direct database connections.
+```sh
+git clone --depth 1 --branch v0.19.0 https://github.com/Animus-exe/Aegis.git
+cd Aegis && bash install.sh --from-source
+```
+
+For custom installation paths, strict routes, a private-only service or an existing installation, see [manual deployment and rollback](deploy/README.md).
+
+</details>
+
+### 2. Connect your site
+
+Replace `site.example` and the path below with a real public route. Check the response and your application log before switching traffic.
+
+```sh
+curl -i http://127.0.0.1:8787/ \
+  -H 'Host: site.example' \
+  -H 'X-Forwarded-For: 192.0.2.10'
+```
+
+Back up your HTTPS virtual host. Preserve its access controls and replace its application `location /` block with this line inside `server`.
+
+```nginx
+include /opt/aegis/deploy/nginx-location.conf;
+```
+
+```sh
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+[Verify login, redirects and API access](deploy/README.md#verify-the-cutover). Keep the origin private. If you use a CDN or load balancer, [configure trusted client addresses](deploy/README.md) before cutover.
+
+## Dashboard
+
+From your workstation, substitute your SSH account and server below. Keep the tunnel open, visit [127.0.0.1:8788](http://127.0.0.1:8788/) and sign in with the token stored on the server in `/etc/aegis/dashboard.token`.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes \
+  -L 127.0.0.1:8788:127.0.0.1:8788 user@your-server
+```
+
+Select any screenshot for a full-size view. Keep the dashboard off public routes. [Dashboard access](OPERATIONS.md#dashboard) · [Verify model access](deploy/README.md#verify-model-access) · [Read health states](OPERATIONS.md#verify-autonomous-protection)
+
+### Why did Aegis limit a session?
+
+Expand a decision to compare the model’s recommendation with the local evidence, the action taken and when the restriction ends. A **Watch** decision leaves the request policy unchanged.
+
+[![Recent AI traffic decisions with an expanded rate limit, evidence counts and expiration time](docs/images/ai-decisions.png)](docs/images/ai-decisions.png)
+
+| Incident review | Protection log |
+| --- | --- |
+| [![Incident timeline with blocked requests, advice and operator review](docs/images/incidents.png)](docs/images/incidents.png) | [![Filtered protection events for a catalog route with AI pacing details](docs/images/protection-log.png)](docs/images/protection-log.png) |
+| Compare related events, inspect the timeline and mark a false positive. | Filter by route, action, source or severity to trace individual refusals. |
+
+## How protection works
+
+| Stage | What happens |
+| --- | --- |
+| **Check locally** | Aegis checks paths, methods, credentials, size limits and capacity. [Strict policies](OPERATIONS.md#tune-a-route-policy) add input contracts and shared budgets. |
+| **Review in the background** | The provider receives a fixed prompt and numeric summaries. URLs, addresses, headers, cookies, credentials and request bodies stay out of prompts. |
+| **Pace a session** | The automatic profile requires corroborating evidence, at least eight suspicious signals and a model confidence score of at least 90/100. A qualifying decision allows one request every two seconds for 20 seconds. |
+| **Recover automatically** | Three early retries and another qualifying review can trigger a 60-second cooldown. Early requests receive HTTP 429 and `Retry-After`. Restrictions expire automatically. |
+
+Local controls continue during provider outages. Only the traffic reviewer can affect admission. The model cannot grant access, execute commands or edit your policy.
+
+<details>
+<summary><strong>Session scope, call budgets and deployment limits</strong></summary>
+
+- The signed `__Host-aegis-visit` cookie lasts 15 minutes. Issuance sets `Cache-Control: private, no-store`. A restriction can affect valid requests in that session on the same route. Without the cookie, default address-based AI limits apply only to existing violations. Local IP and site budgets can still affect multiple visitors.
+- The guided profile keeps 30 days of aggregate history. All reviewers share a default per-process budget of six calls per rolling minute and 200 per UTC day. Restarts reset counters. Set provider-side spending limits.
+- Each process protects one site and forwards HTTP/1.1 to one origin. The default body limit is 1 MiB and the timeout is 15 seconds. Plan separate handling for WebSockets and long-lived streams.
+- Aegis operates at the HTTP layer. Keep direct origin and database access restricted. Upstream link saturation needs separate protection.
+
+</details>
 
 ## Benchmarks
 
-**Aegis 0.19.0 forwarded all 495,434 timed requests with the autonomous profile enabled.** These clean requests used an established signed session, active AI workers and on-disk history. They triggered zero provider calls.
+**39,551 requests/s** median with the autonomous profile enabled. All **495,434** timed requests reached the application successfully. Clean reads used an established signed session and triggered zero provider calls.
 
-| Configuration | Median requests/s | Range over five runs | Successful requests |
-| --- | ---: | ---: | ---: |
-| Autonomous protection with signed session and history | 39,551 | 37,260–43,617 | 495,434 |
-| Server starter with history | 38,595 | 37,057–39,984 | 487,143 |
-| Server starter with local rules | 40,282 | 39,236–41,166 | 488,958 |
+| Profile | Median requests/s | Range over five runs |
+| --- | ---: | ---: |
+| Automatic protection, signed session and history | **39,551** | 37,260–43,617 |
+| Local rules and history | 38,595 | 37,057–39,984 |
+| Local rules | 40,282 | 39,236–41,166 |
 
-Measured on an Apple M5 running macOS ARM64 and Go 1.26.12. Four workers repeatedly requested `GET /catalog/items?page=1` over two loopback HTTP/1.1 hops with connection reuse and a two-byte response. Each run targeted two seconds. We raised the rate and concurrency ceilings. The ranges overlap. These figures describe clean forwarding and exclude Nginx, TLS, network distance, model latency, initial cookie issuance and the final history flush. Measure your application with representative traffic before setting limits.
+<details>
+<summary><strong>Measurement conditions and recovery checks</strong></summary>
 
-### Enforcement and recovery
+Aegis 0.19.0 ran on an Apple M5 with macOS ARM64 and Go 1.26.12. Four workers requested `GET /catalog/items?page=1` over two loopback HTTP/1.1 hops using persistent connections and a two-byte response. Each run targeted two seconds. The rate and concurrency ceilings were raised. The ranges overlap. Measurements exclude Nginx, TLS, network distance, inference, initial cookie issuance and final history flush.
 
-- **Session isolation.** With a controlled HTTPS provider, eight corroborated signals led to automatic pacing. A later read received 429 without reaching the application. A second session on the same IP received 200. The paced session received 200 after the two-second retry interval.
-- **Provider failure.** When the provider presented an untrusted certificate, Aegis sent zero HTTP requests to it. Local method and private-route checks remained active.
-- **Existing login.** Three HTTPS runs preserved form login, account isolation, bearer authentication, public redirects and logout.
-- **Recorded AI decisions.** An offline replay of responses from an earlier live model evaluation reproduced all 38 decisions across 28 traffic schedules. The replay checks consistency. Model accuracy and response times depend on the provider and workload.
+- A controlled provider response led to pacing for one signed session. A second session on the same IP received 200. The paced session recovered after two seconds.
+- An untrusted provider certificate stopped the HTTP call. Local method restrictions and private-route checks stayed active.
+- Three HTTPS runs preserved form login, session isolation, bearer authentication, redirects and logout.
+- An offline replay reproduced all 38 recorded decisions across 28 traffic schedules. This checks consistency. Provider accuracy and response times depend on the workload.
 
-The HTTPS checks used local applications. On macOS the trusted provider case used a test-only certificate root in a separate process. The release binary performed the untrusted certificate and login checks.
+The HTTPS checks used local applications. The trusted macOS provider case used a temporary certificate root in a separate process. The unchanged release binary handled the untrusted certificate and login checks.
 
-## Contributing
+</details>
 
-Aegis is under active development. For a bug report or pull request, include your Go version, platform, a minimal sanitized configuration and the expected and observed behavior. Keep credentials and private traffic out of examples. Regression tests and benchmarks run separately from this source distribution.
+## Guides
 
-[MIT license](LICENSE) · [Third-party notices](licenses/)
+[Deployment and rollback](deploy/README.md) · [Operations](OPERATIONS.md) · [AI reviewers](AGENTS-GUIDE.md) · [Incidents](INTELLIGENCE.md) · [Policy simulation](simulation.md) · [Multiple instances](COORDINATION.md)
+
+For issues and pull requests, include the platform, version, sanitized configuration and expected behavior. Keep credentials and private traffic out of reports. Tests and benchmarks are maintained separately.
+
+---
+
+Developed and maintained by [**vurzumm**](https://github.com/Animus-exe) · [MIT license](LICENSE) · [Third-party notices](licenses/)

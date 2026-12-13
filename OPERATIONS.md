@@ -71,7 +71,7 @@ Aegis counts distinct pages from successful HTML or XHTML GETs with status 200. 
 
 ## Dashboard
 
-Pass `--dashboard-token /etc/aegis/dashboard.token` to `--init-autonomous`. In interactive `--setup`, choose `yes` for traffic monitoring or `repo` to include local repository checks. For an existing configuration, add this top-level field. Omit `repository` to monitor traffic alone.
+The [guided installer](README.md#install) enables the dashboard and creates the token. For manual setup, pass `--dashboard-token /etc/aegis/dashboard.token` to `--init-autonomous`. In interactive `--setup`, choose `yes` for traffic monitoring or `repo` to include local repository checks. For an existing configuration, add this top-level field. Omit `repository` to monitor traffic alone.
 
 ```json
 {
@@ -83,7 +83,7 @@ Pass `--dashboard-token /etc/aegis/dashboard.token` to `--init-autonomous`. In i
 }
 ```
 
-Generate a dedicated token once on the server.
+For manual setup only, generate a dedicated token once on the server.
 
 ```sh
 sudo /opt/aegis/aegis --dashboard-token /etc/aegis/dashboard.token
