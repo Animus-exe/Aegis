@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="773" viewBox="0 0 420 773" role="img" aria-labelledby="title desc">
+<title id="title">How Aegis and the model handle traffic</title>
+<desc id="desc">Requests are checked locally. Background review can change the pace of future requests in the same signed session. The model cannot grant access.</desc>
+<defs><clipPath id="bounds"><rect width="420" height="773" rx="20"/></clipPath>
+<pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle fill="#90dec5" opacity=".15" cx="8" cy="8" r="1"/></pattern></defs>
+<g clip-path="url(#bounds)" font-family="Arial, Helvetica, sans-serif">
+<rect x="0" y="0" width="420" height="773" rx="0" fill="#f6f9f8" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="420" height="166" rx="0" fill="#0e2b36" stroke="none" stroke-width="1.5"/>
+<rect x="264.6" y="0" width="155.4" height="166" rx="0" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
+<text x="20" y="30" fill="#9cebcf" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">REQUEST PATH</text>
+<path transform="translate(42 48) scale(1.1667)" d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20" fill="none" stroke="#9cebcf" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="104" fill="#ffffff" font-size="21" font-weight="700" text-anchor="middle" letter-spacing="0">Visitor</text>
+<path transform="translate(194 48) scale(1.1667)" d="M12 2 3 5v6c0 6 4 9 9 11 5-2 9-5 9-11V5ZM8 12l3 3 5-6" fill="none" stroke="#9cebcf" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="208" y="104" fill="#ffffff" font-size="21" font-weight="700" text-anchor="middle" letter-spacing="0">Aegis</text>
+<path transform="translate(341 48) scale(1.1667)" d="M3 4h18v16H3ZM3 9h18M6 6.5h.3M9 6.5h.3M8 14h8" fill="none" stroke="#9cebcf" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="355" y="104" fill="#ffffff" font-size="21" font-weight="700" text-anchor="middle" letter-spacing="0">Site</text>
+<path d="M103 67H160" fill="none" stroke="#9cebcf" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(160 67) rotate(0)" fill="none" stroke="#9cebcf" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M257 67H306" fill="none" stroke="#9cebcf" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(306 67) rotate(0)" fill="none" stroke="#9cebcf" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="131" y="55" fill="#9cebcf" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="0">via Nginx</text>
+<text x="282" y="55" fill="#9cebcf" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="0">Allowed</text>
+<text x="210" y="141" fill="#b8d5da" font-size="17" font-weight="400" text-anchor="middle" letter-spacing="0">Aegis can refuse requests locally.</text>
+<text x="20" y="199" fill="#006e5d" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">BACKGROUND REVIEW</text>
+<rect x="16" y="218" width="388" height="99" rx="12" fill="#ffffff" stroke="#d0dfdd" stroke-width="1.5"/>
+<path transform="translate(30 232) scale(0.9583)" d="M4 20v-7M11 20V4M18 20V9" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66" y="249" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">Aegis summarizes activity</text>
+<text x="66" y="277" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">Numeric summaries only. No paths,</text>
+<text x="66" y="300" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">cookies or request bodies.</text>
+<path d="M210 318V337" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(210 337) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="16" y="343" width="388" height="99" rx="12" fill="#ffffff" stroke="#d0dfdd" stroke-width="1.5"/>
+<path transform="translate(30 357) scale(0.9583)" d="M8 4h8l5 8-5 8H8l-5-8ZM8 4l4 8h9M8 20l4-8" fill="none" stroke="#365098" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66" y="374" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">AI model recommends</text>
+<text x="66" y="402" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">Watch or throttle, with a confidence</text>
+<text x="66" y="425" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">score for Aegis to check.</text>
+<path d="M210 443V462" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(210 462) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="16" y="468" width="388" height="99" rx="12" fill="#ffffff" stroke="#d0dfdd" stroke-width="1.5"/>
+<path transform="translate(30 482) scale(0.9583)" d="M12 2 3 5v6c0 6 4 9 9 11 5-2 9-5 9-11V5ZM8 12l3 3 5-6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="66" y="499" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">Aegis checks the evidence</text>
+<text x="66" y="527" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">Fresh, corroborated signals · 8 or more</text>
+<text x="66" y="550" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">Model confidence of at least 90/100</text>
+<path d="M210 569V586" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(210 586) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="16" y="591" width="388" height="113" rx="12" fill="#e4f6ef" stroke="none" stroke-width="1.5"/>
+<text x="32" y="615" fill="#006e5d" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">QUALIFIED SESSION LIMIT</text>
+<text x="32" y="643" fill="#006e5d" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">1 request every 2 s for 20 s</text>
+<text x="32" y="670" fill="#1c3944" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">3 early retries and another qualifying</text>
+<text x="32" y="693" fill="#1c3944" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">review can trigger a 60 s cooldown.</text>
+<text x="210" y="732" fill="#102e39" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">Watch, invalid reply or provider offline</text>
+<text x="210" y="755" fill="#49616c" font-size="16" font-weight="400" text-anchor="middle" letter-spacing="0">Local rules continue with no new AI limit.</text>
+<rect x=".75" y=".75" width="418.5" height="771.5" rx="19.3" stroke="#d0dfdd" stroke-width="1.5" fill="none"/></g></svg>

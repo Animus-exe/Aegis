@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="688" viewBox="0 0 420 688" role="img" aria-labelledby="title desc">
+<title id="title">Two sessions on one IP address</title>
+<desc id="desc">A limited request received HTTP 429 and a retry after two seconds succeeded. Another session received HTTP 200. Login, TLS rejection and offline replay checks passed.</desc>
+<defs><clipPath id="bounds"><rect width="420" height="688" rx="20"/></clipPath>
+<pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle fill="#90dec5" opacity=".15" cx="8" cy="8" r="1"/></pattern></defs>
+<g clip-path="url(#bounds)" font-family="Arial, Helvetica, sans-serif">
+<rect x="0" y="0" width="420" height="688" rx="0" fill="#f6f9f8" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="420" height="86" rx="0" fill="#0e2b36" stroke="none" stroke-width="1.5"/>
+<rect x="264.6" y="0" width="155.4" height="86" rx="0" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
+<text x="20" y="30" fill="#9cebcf" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">CONTROLLED PROVIDER</text>
+<text x="20" y="65" fill="#ffffff" font-size="26" font-weight="700" text-anchor="start" letter-spacing="0">Two sessions on one IP</text>
+<path transform="translate(94 109) scale(1.1667)" d="M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8M4 21v-2c0-7 16-7 16 0v2" fill="none" stroke="#a4411d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="108" y="163" fill="#102e39" font-size="21" font-weight="700" text-anchor="middle" letter-spacing="0">Session A</text>
+<text x="108" y="188" fill="#a4411d" font-size="17" font-weight="400" text-anchor="middle" letter-spacing="0">Paced</text>
+<path d="M108 201V225" fill="none" stroke="#a4411d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(108 225) rotate(90)" fill="none" stroke="#a4411d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path transform="translate(298 109) scale(1.1667)" d="M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8M4 21v-2c0-7 16-7 16 0v2" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="312" y="163" fill="#102e39" font-size="21" font-weight="700" text-anchor="middle" letter-spacing="0">Session B</text>
+<text x="312" y="188" fill="#006e5d" font-size="17" font-weight="400" text-anchor="middle" letter-spacing="0">Unaffected</text>
+<path d="M312 201V225" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(312 225) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M210 110v258" fill="none" stroke="#d0dfdd" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 7"/>
+<rect x="42" y="235" width="132" height="30" rx="15" fill="#fff0e2" stroke="none" stroke-width="1.5"/>
+<text x="108.0" y="255" fill="#a4411d" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0">HTTP 429</text>
+<rect x="246" y="235" width="132" height="30" rx="15" fill="#e4f6ef" stroke="none" stroke-width="1.5"/>
+<text x="312.0" y="255" fill="#006e5d" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0">HTTP 200</text>
+<rect x="42" y="341" width="132" height="30" rx="15" fill="#e4f6ef" stroke="none" stroke-width="1.5"/>
+<text x="108.0" y="361" fill="#006e5d" font-size="18" font-weight="700" text-anchor="middle" letter-spacing="0">HTTP 200</text>
+<text x="108" y="291" fill="#49616c" font-size="16" font-weight="400" text-anchor="middle" letter-spacing="0">No origin request</text>
+<text x="312" y="291" fill="#49616c" font-size="16" font-weight="400" text-anchor="middle" letter-spacing="0">Visit continues</text>
+<path d="M55 303V330" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(55 330) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="74" y="324" fill="#006e5d" font-size="16" font-weight="700" text-anchor="start" letter-spacing="0">Retry after 2 s</text>
+<path d="M19 397h382" fill="none" stroke="#d0dfdd" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<text x="20" y="428" fill="#006e5d" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">OTHER CHECKS</text>
+<circle cx="33" cy="460" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(25 452) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="466" fill="#102e39" font-size="18" font-weight="700" text-anchor="start" letter-spacing="0">Untrusted provider certificate</text>
+<text x="56" y="491" fill="#49616c" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0">0 HTTP calls · Local rules stayed active</text>
+<circle cx="33" cy="529" r="12" fill="#e4f6ef" stroke="none" stroke-width="1"/>
+<path transform="translate(25 521) scale(0.6667)" d="M4 12l5 5L20 6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="56" y="535" fill="#102e39" font-size="18" font-weight="700" text-anchor="start" letter-spacing="0">3 of 3 HTTPS login runs passed</text>
+<text x="56" y="560" fill="#49616c" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0">Login, redirects, bearer tokens and logout</text>
+<rect x="0" y="586" width="420" height="102" rx="0" fill="#e4f4ee" stroke="none" stroke-width="1.5"/>
+<text x="20" y="619" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">Offline replay</text>
+<text x="20" y="649" fill="#49616c" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0">28 traffic schedules</text>
+<text x="308" y="628" fill="#006e5d" font-size="28" font-weight="700" text-anchor="middle" letter-spacing="0">38 / 38</text>
+<text x="308" y="653" fill="#102e39" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">decisions matched</text>
+<rect x=".75" y=".75" width="418.5" height="686.5" rx="19.3" stroke="#d0dfdd" stroke-width="1.5" fill="none"/></g></svg>

@@ -4,6 +4,7 @@
   <strong><a href="#install">Install</a></strong> &nbsp;·&nbsp;
   <a href="#dashboard">Dashboard</a> &nbsp;·&nbsp;
   <a href="#how-protection-works">How it works</a> &nbsp;·&nbsp;
+  <a href="#site-checks">Site checks</a> &nbsp;·&nbsp;
   <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
   <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.19.0">Downloads ↗</a>
 </p>
@@ -104,48 +105,62 @@ Expand a decision to compare the model’s recommendation with the local evidenc
 
 ## How protection works
 
-| Stage | What happens |
-| --- | --- |
-| **Check locally** | Aegis checks paths, methods, credentials, size limits and capacity. [Strict policies](OPERATIONS.md#tune-a-route-policy) add input contracts and shared budgets. |
-| **Review in the background** | The provider receives a fixed prompt and numeric summaries. URLs, addresses, headers, cookies, credentials and request bodies stay out of prompts. |
-| **Pace a session** | The automatic profile requires corroborating evidence, at least eight suspicious signals and a model confidence score of at least 90/100. A qualifying decision allows one request every two seconds for 20 seconds. |
-| **Recover automatically** | Three early retries and another qualifying review can trigger a 60-second cooldown. Early requests receive HTTP 429 and `Retry-After`. Restrictions expire automatically. |
+### The AI model and the Aegis harness
 
-Local controls continue during provider outages. Only the traffic reviewer can affect admission. The model cannot grant access, execute commands or edit your policy.
+<a href="docs/images/traffic-flow.svg">
+  <picture>
+    <source media="(max-width: 640px)" srcset="docs/images/traffic-flow-mobile.svg">
+    <img width="100%" src="docs/images/traffic-flow.svg" alt="Aegis checks each request locally. The model reviews numeric summaries in the background. With fresh corroboration, at least eight suspicious signals and a score of 90/100 or higher, Aegis can pace later requests from the same signed session. Three early retries and another qualifying review can trigger a 60-second cooldown.">
+  </picture>
+</a>
+
+[Traffic review settings](AGENTS-GUIDE.md#start-with-automatic-protection) · [Local access policies](OPERATIONS.md#tune-a-route-policy) · [Monitor or pause AI limits](OPERATIONS.md#verify-autonomous-protection)
 
 <details>
 <summary><strong>Session scope, call budgets and deployment limits</strong></summary>
 
 - The signed `__Host-aegis-visit` cookie lasts 15 minutes. Issuance sets `Cache-Control: private, no-store`. A restriction can affect valid requests in that session on the same route. Without the cookie, default address-based AI limits apply only to existing violations. Local IP and site budgets can still affect multiple visitors.
+- Only traffic recommendations can affect admission. Models cannot grant access, execute commands or change policy.
 - The guided profile keeps 30 days of aggregate history. All reviewers share a default per-process budget of six calls per rolling minute and 200 per UTC day. Restarts reset counters. Set provider-side spending limits.
 - Each process protects one site and forwards HTTP/1.1 to one origin. The default body limit is 1 MiB and the timeout is 15 seconds. Plan separate handling for WebSockets and long-lived streams.
 - Aegis operates at the HTTP layer. Keep direct origin and database access restricted. Upstream link saturation needs separate protection.
 
 </details>
 
+## Site checks
+
+### Vulnerability reports and configuration errors
+
+Enable repository checks to inspect a read-only copy of the code you deploy. Aegis can also import existing SARIF reports from source and server scanners. The optional AI reviewer suggests what to investigate first. Your team verifies and applies fixes.
+
+<a href="docs/images/site-findings.svg">
+  <picture>
+    <source media="(max-width: 640px)" srcset="docs/images/site-findings-mobile.svg">
+    <img width="100%" src="docs/images/site-findings.svg" alt="A sample site check found three local configuration and dependency issues and imported two scanner findings via SARIF. The model received only counts by category and severity. A controlled reply prioritized the database. Removing the published port from the sample Compose file reduced the count from five to four. The live deployment still needs verification.">
+  </picture>
+</a>
+
+[Enable repository checks and SARIF imports](OPERATIONS.md#repository-checks) · [Configure the repository reviewer](AGENTS-GUIDE.md#configure-the-roles)
+
 ## Benchmarks
 
-**39,551 requests/s** median with the autonomous profile enabled. All **495,434** timed requests reached the application successfully. Clean reads used an established signed session and triggered zero provider calls.
+### Request throughput
 
-| Profile | Median requests/s | Range over five runs |
-| --- | ---: | ---: |
-| Automatic protection, signed session and history | **39,551** | 37,260–43,617 |
-| Local rules and history | 38,595 | 37,057–39,984 |
-| Local rules | 40,282 | 39,236–41,166 |
+<a href="docs/images/throughput.svg">
+  <picture>
+    <source media="(max-width: 640px)" srcset="docs/images/throughput-mobile.svg">
+    <img width="100%" src="docs/images/throughput.svg" alt="Loopback medians in requests per second across five runs. Autonomous profile 39,551, local rules with history 38,595, local rules alone 40,282. The ranges overlap. All 495,434 timed autonomous reads succeeded with zero provider calls. Model latency, TLS and Nginx are excluded.">
+  </picture>
+</a>
 
-<details>
-<summary><strong>Measurement conditions and recovery checks</strong></summary>
+### Enforcement and recovery
 
-Aegis 0.19.0 ran on an Apple M5 with macOS ARM64 and Go 1.26.12. Four workers requested `GET /catalog/items?page=1` over two loopback HTTP/1.1 hops using persistent connections and a two-byte response. Each run targeted two seconds. The rate and concurrency ceilings were raised. The ranges overlap. Measurements exclude Nginx, TLS, network distance, inference, initial cookie issuance and final history flush.
-
-- A controlled provider response led to pacing for one signed session. A second session on the same IP received 200. The paced session recovered after two seconds.
-- An untrusted provider certificate stopped the HTTP call. Local method restrictions and private-route checks stayed active.
-- Three HTTPS runs preserved form login, session isolation, bearer authentication, redirects and logout.
-- An offline replay reproduced all 38 recorded decisions across 28 traffic schedules. This checks consistency. Provider accuracy and response times depend on the workload.
-
-The HTTPS checks used local applications. The trusted macOS provider case used a temporary certificate root in a separate process. The unchanged release binary handled the untrusted certificate and login checks.
-
-</details>
+<a href="docs/images/verification.svg">
+  <picture>
+    <source media="(max-width: 640px)" srcset="docs/images/verification-mobile.svg">
+    <img width="100%" src="docs/images/verification.svg" alt="A paced session received HTTP 429 without reaching the application. A separate session at the same IP received 200. Retrying after two seconds succeeded. An untrusted certificate prevented provider HTTP calls, all three login runs passed and 38 of 38 decisions matched across 28 offline replay schedules.">
+  </picture>
+</a>
 
 ## Guides
 

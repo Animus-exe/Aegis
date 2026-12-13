@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="420" height="976" viewBox="0 0 420 976" role="img" aria-labelledby="title desc">
+<title id="title">Vulnerability reports and configuration checks</title>
+<desc id="desc">Sample checkout with three local findings and two imported SARIF findings. The model can prioritize a category. The operator verifies, fixes and rechecks.</desc>
+<defs><clipPath id="bounds"><rect width="420" height="976" rx="20"/></clipPath>
+<pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle fill="#90dec5" opacity=".15" cx="8" cy="8" r="1"/></pattern></defs>
+<g clip-path="url(#bounds)" font-family="Arial, Helvetica, sans-serif">
+<rect x="0" y="0" width="420" height="976" rx="0" fill="#f6f9f8" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="420" height="85" rx="0" fill="#0e2b36" stroke="none" stroke-width="1.5"/>
+<rect x="264.6" y="0" width="155.4" height="85" rx="0" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
+<text x="19" y="29" fill="#9cebcf" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">SAMPLE CHECKOUT</text>
+<text x="19" y="63" fill="#ffffff" font-size="25" font-weight="700" text-anchor="start" letter-spacing="0">Where findings come from</text>
+<rect x="16" y="103" width="388" height="190" rx="12" fill="#ffffff" stroke="#d0dfdd" stroke-width="1.5"/>
+<path transform="translate(31 116) scale(1.0000)" d="M3 4h18v7H3ZM3 14h18v7H3ZM7 7.5h.2M7 17.5h.2M11 7.5h6M11 17.5h6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="65" y="136" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">Local file checks</text>
+<text x="32" y="162" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">Read-only copy of deployed code</text>
+<path d="M32 175h356" fill="none" stroke="#d0dfdd" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<text x="32" y="202" fill="#1c3944" font-size="16.5" font-weight="400" text-anchor="start" letter-spacing="0">Public database port in Compose</text>
+<rect x="311" y="182" width="81" height="30" rx="15" fill="#fff0e2" stroke="none" stroke-width="1.5"/>
+<text x="351.5" y="202" fill="#a4411d" font-size="15" font-weight="700" text-anchor="middle" letter-spacing="0">High</text>
+<text x="32" y="238" fill="#1c3944" font-size="16.5" font-weight="400" text-anchor="start" letter-spacing="0">Public staging with debug on</text>
+<rect x="311" y="218" width="81" height="30" rx="15" fill="#fff0e2" stroke="none" stroke-width="1.5"/>
+<text x="351.5" y="238" fill="#a4411d" font-size="15" font-weight="700" text-anchor="middle" letter-spacing="0">High</text>
+<text x="32" y="274" fill="#1c3944" font-size="16.5" font-weight="400" text-anchor="start" letter-spacing="0">Missing package integrity hash</text>
+<rect x="311" y="254" width="81" height="30" rx="15" fill="#eaf0ff" stroke="none" stroke-width="1.5"/>
+<text x="351.5" y="274" fill="#365098" font-size="15" font-weight="700" text-anchor="middle" letter-spacing="0">Medium</text>
+<rect x="16" y="307" width="388" height="151" rx="12" fill="#ffffff" stroke="#d0dfdd" stroke-width="1.5"/>
+<path transform="translate(31 320) scale(1.0000)" d="M6 2h8l5 5v15H6zM14 2v5h5M9 11h7M9 15h7M9 19h4" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="65" y="340" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">Imported scanner findings</text>
+<text x="32" y="366" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">Source and server SARIF reports</text>
+<path d="M32 379h356" fill="none" stroke="#d0dfdd" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<text x="32" y="406" fill="#1c3944" font-size="16.5" font-weight="400" text-anchor="start" letter-spacing="0">Missing output encoding</text>
+<rect x="311" y="386" width="81" height="30" rx="15" fill="#fff0e2" stroke="none" stroke-width="1.5"/>
+<text x="351.5" y="406" fill="#a4411d" font-size="15" font-weight="700" text-anchor="middle" letter-spacing="0">High</text>
+<text x="32" y="442" fill="#1c3944" font-size="16.5" font-weight="400" text-anchor="start" letter-spacing="0">Server header policy warning</text>
+<rect x="311" y="422" width="81" height="30" rx="15" fill="#eaf0ff" stroke="none" stroke-width="1.5"/>
+<text x="351.5" y="442" fill="#365098" font-size="15" font-weight="700" text-anchor="middle" letter-spacing="0">Medium</text>
+<path d="M210 461V481" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(210 481) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="16" y="487" width="388" height="55" rx="12" fill="#102e39" stroke="none" stroke-width="1.5"/>
+<text x="32" y="521" fill="#ffffff" font-size="21" font-weight="700" text-anchor="start" letter-spacing="0">5 findings</text>
+<text x="183" y="521" fill="#ffbc8b" font-size="18" font-weight="700" text-anchor="start" letter-spacing="0">3 high</text>
+<text x="283" y="521" fill="#c5d9ff" font-size="18" font-weight="700" text-anchor="start" letter-spacing="0">2 medium</text>
+<path d="M210 544V560" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(210 560) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path transform="translate(27 572) scale(1.0000)" d="M8 4h8l5 8-5 8H8l-5-8ZM8 4l4 8h9M8 20l4-8" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="64" y="591" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">Optional AI review</text>
+<text x="64" y="617" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">The model uses severity counts to</text>
+<text x="64" y="639" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">prioritize a reported category.</text>
+<path d="M39 603V665" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(39 665) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path transform="translate(27 677) scale(1.0000)" d="M12 3a4 4 0 1 0 0 8 4 4 0 1 0 0-8M4 21v-2c0-7 16-7 16 0v2" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="64" y="696" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">Site owner</text>
+<text x="64" y="721" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">Verify the deployed settings, fix the</text>
+<text x="64" y="743" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">issue and run the checks again.</text>
+<rect x="0" y="765" width="420" height="211" rx="0" fill="#e9f2ef" stroke="none" stroke-width="1.5"/>
+<text x="20" y="799" fill="#006e5d" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.4">RECHECK  /  CONTROLLED MODEL REPLY</text>
+<text x="20" y="832" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">Model prioritizes the database</text>
+<text x="20" y="860" fill="#49616c" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0">Owner removes the published port in Compose.</text>
+<path d="M36 878V910" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(36 910) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="60" y="901" fill="#006e5d" font-size="23" font-weight="700" text-anchor="start" letter-spacing="0">5 findings → 4</text>
+<text x="60" y="927" fill="#49616c" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0">3 high → 2 high  ·  2 medium remain</text>
+<text x="20" y="954" fill="#49616c" font-size="16" font-weight="400" text-anchor="start" letter-spacing="0">Verify the running site separately.</text>
+<rect x=".75" y=".75" width="418.5" height="974.5" rx="19.3" stroke="#d0dfdd" stroke-width="1.5" fill="none"/></g></svg>

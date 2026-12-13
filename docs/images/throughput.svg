@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="552" viewBox="0 0 960 552" role="img" aria-labelledby="title desc">
+<title id="title">Measured request throughput, Aegis 0.19.0</title>
+<desc id="desc">Clean HTTP requests per second across five runs. Autonomous mode had a median of 39,551, local rules plus history 38,595 and local rules alone 40,282. The ranges overlap. All 495,434 signed-session reads in autonomous mode succeeded with zero inference calls.</desc>
+<defs><clipPath id="bounds"><rect width="960" height="552" rx="20"/></clipPath>
+<pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle fill="#90dec5" opacity=".15" cx="8" cy="8" r="1"/></pattern></defs>
+<g clip-path="url(#bounds)" font-family="Arial, Helvetica, sans-serif">
+<rect x="0" y="0" width="960" height="552" rx="0" fill="#f6f9f8" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="960" height="152" rx="0" fill="#0e2b36" stroke="none" stroke-width="1.5"/>
+<rect x="604.8" y="0" width="355.2" height="152" rx="0" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
+<text x="29" y="34" fill="#9cebcf" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">AUTONOMOUS PROFILE</text>
+<text x="928" y="34" fill="#b8d5da" font-size="17" font-weight="700" text-anchor="end" letter-spacing="0">Aegis 0.19.0</text>
+<text x="30" y="93" fill="#9cebcf" font-size="48" font-weight="700" text-anchor="start" letter-spacing="-1.6">39,551</text>
+<text x="30" y="126" fill="#b8d5da" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">Median requests / second</text>
+<text x="388" y="93" fill="#ffffff" font-size="48" font-weight="700" text-anchor="start" letter-spacing="-1.6">495,434</text>
+<text x="388" y="126" fill="#b8d5da" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">Successful reads out of 495,434</text>
+<text x="761" y="93" fill="#ffffff" font-size="48" font-weight="700" text-anchor="start" letter-spacing="-1.6">0</text>
+<text x="761" y="126" fill="#b8d5da" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">Provider calls</text>
+<path d="M353 65v60M726 65v60" fill="none" stroke="#34545d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<text x="28" y="195" fill="#102e39" font-size="24" font-weight="700" text-anchor="start" letter-spacing="0">Throughput by profile</text>
+<circle cx="530" cy="188" r="5" fill="#ffffff" stroke="#006e5d" stroke-width="2.4"/>
+<text x="545" y="195" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">One run</text>
+<path d="M649 188h36" fill="none" stroke="#078874" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<text x="697" y="195" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">Range</text>
+<rect x="797" y="181" width="14" height="14" rx="2" fill="#006e5d" stroke="none" stroke-width="1.5"/>
+<text x="820" y="195" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">Median</text>
+<path d="M201.0 236V410" fill="none" stroke="#d0dfdd" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 5"/>
+<text x="201.0" y="228" fill="#49616c" font-size="15" font-weight="700" text-anchor="middle" letter-spacing="0">36,000</text>
+<path d="M324.75 236V410" fill="none" stroke="#d0dfdd" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 5"/>
+<text x="324.75" y="228" fill="#49616c" font-size="15" font-weight="700" text-anchor="middle" letter-spacing="0">38,000</text>
+<path d="M448.5 236V410" fill="none" stroke="#d0dfdd" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 5"/>
+<text x="448.5" y="228" fill="#49616c" font-size="15" font-weight="700" text-anchor="middle" letter-spacing="0">40,000</text>
+<path d="M572.25 236V410" fill="none" stroke="#d0dfdd" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 5"/>
+<text x="572.25" y="228" fill="#49616c" font-size="15" font-weight="700" text-anchor="middle" letter-spacing="0">42,000</text>
+<path d="M696.0 236V410" fill="none" stroke="#d0dfdd" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="4 5"/>
+<text x="696.0" y="228" fill="#49616c" font-size="15" font-weight="700" text-anchor="middle" letter-spacing="0">44,000</text>
+<text x="778" y="228" fill="#49616c" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="1.4">MEDIAN</text>
+<text x="880" y="228" fill="#49616c" font-size="13" font-weight="700" text-anchor="middle" letter-spacing="1.4">MIN – MAX</text>
+<text x="28" y="272" fill="#006e5d" font-size="19" font-weight="700" text-anchor="start" letter-spacing="0">Autonomous</text>
+<path d="M278.96 265H672.3" fill="none" stroke="#006e5d" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<circle cx="278.96" cy="265" r="5.5" fill="#ffffff" stroke="#006e5d" stroke-width="2.4"/>
+<path d="M406.73 265v-10" fill="none" stroke="#006e5d" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<circle cx="406.73" cy="255" r="5.5" fill="#ffffff" stroke="#006e5d" stroke-width="2.4"/>
+<rect x="413.72" y="258" width="14" height="14" rx="2" fill="#006e5d" stroke="#ffffff" stroke-width="1.3"/>
+<circle cx="516.01" cy="265" r="5.5" fill="#ffffff" stroke="#006e5d" stroke-width="2.4"/>
+<circle cx="672.3" cy="265" r="5.5" fill="#ffffff" stroke="#006e5d" stroke-width="2.4"/>
+<text x="778" y="272" fill="#006e5d" font-size="19" font-weight="700" text-anchor="middle" letter-spacing="0">39,551</text>
+<text x="880" y="271" fill="#49616c" font-size="16" font-weight="400" text-anchor="middle" letter-spacing="0">37,260–43,617</text>
+<text x="28" y="335" fill="#365098" font-size="19" font-weight="700" text-anchor="start" letter-spacing="0">Rules + history</text>
+<path d="M266.4 328H447.51" fill="none" stroke="#365098" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<circle cx="266.4" cy="328" r="5.5" fill="#ffffff" stroke="#365098" stroke-width="2.4"/>
+<circle cx="324.56" cy="328" r="5.5" fill="#ffffff" stroke="#365098" stroke-width="2.4"/>
+<rect x="354.57" y="321" width="14" height="14" rx="2" fill="#365098" stroke="#ffffff" stroke-width="1.3"/>
+<path d="M376.48 328v10" fill="none" stroke="#365098" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<circle cx="376.48" cy="338" r="5.5" fill="#ffffff" stroke="#365098" stroke-width="2.4"/>
+<circle cx="447.51" cy="328" r="5.5" fill="#ffffff" stroke="#365098" stroke-width="2.4"/>
+<text x="778" y="335" fill="#365098" font-size="19" font-weight="700" text-anchor="middle" letter-spacing="0">38,595</text>
+<text x="880" y="334" fill="#49616c" font-size="16" font-weight="400" text-anchor="middle" letter-spacing="0">37,057–39,984</text>
+<text x="28" y="398" fill="#49616c" font-size="19" font-weight="700" text-anchor="start" letter-spacing="0">Local rules</text>
+<path d="M401.23 391H520.65" fill="none" stroke="#49616c" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<circle cx="401.23" cy="391" r="5.5" fill="#ffffff" stroke="#49616c" stroke-width="2.4"/>
+<path d="M459.82 391v-10" fill="none" stroke="#49616c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<circle cx="459.82" cy="381" r="5.5" fill="#ffffff" stroke="#49616c" stroke-width="2.4"/>
+<rect x="458.95" y="384" width="14" height="14" rx="2" fill="#49616c" stroke="#ffffff" stroke-width="1.3"/>
+<circle cx="485.44" cy="391" r="5.5" fill="#ffffff" stroke="#49616c" stroke-width="2.4"/>
+<circle cx="520.65" cy="391" r="5.5" fill="#ffffff" stroke="#49616c" stroke-width="2.4"/>
+<text x="778" y="398" fill="#49616c" font-size="19" font-weight="700" text-anchor="middle" letter-spacing="0">40,282</text>
+<text x="880" y="397" fill="#49616c" font-size="16" font-weight="400" text-anchor="middle" letter-spacing="0">39,236–41,166</text>
+<path d="M28 436h904" fill="none" stroke="#d0dfdd" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<text x="28" y="470" fill="#006e5d" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">CLEAN READS</text>
+<text x="190" y="470" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">5 runs × 2 s target  ·  4 workers  ·  2 HTTP/1.1 loopback hops  ·  2-byte reply</text>
+<text x="190" y="500" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">Reused connections  ·  Raised limits  ·  Signed session in autonomous mode</text>
+<text x="28" y="529" fill="#006e5d" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">EXCLUDED</text>
+<text x="190" y="529" fill="#49616c" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">TLS, Nginx, network distance, model latency, cookie setup and final disk flush</text>
+<rect x=".75" y=".75" width="958.5" height="550.5" rx="19.3" stroke="#d0dfdd" stroke-width="1.5" fill="none"/></g></svg>

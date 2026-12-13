@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="605" viewBox="0 0 960 605" role="img" aria-labelledby="title desc">
+<title id="title">How the AI model works with Aegis</title>
+<desc id="desc">The proxy admits or refuses each request locally. Eligible numeric summaries go to the AI model in the background. Aegis validates the recommendation and current evidence before limiting subsequent requests. Provider failure leaves local controls in place.</desc>
+<defs><clipPath id="bounds"><rect width="960" height="605" rx="20"/></clipPath>
+<pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle fill="#90dec5" opacity=".15" cx="8" cy="8" r="1"/></pattern></defs>
+<g clip-path="url(#bounds)" font-family="Arial, Helvetica, sans-serif">
+<rect x="0" y="0" width="960" height="605" rx="0" fill="#f6f9f8" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="960" height="174" rx="0" fill="#0e2b36" stroke="none" stroke-width="1.5"/>
+<rect x="604.8" y="0" width="355.2" height="174" rx="0" fill="url(#dots)" stroke="none" stroke-width="1.5"/>
+<text x="32" y="35" fill="#9cebcf" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">REQUEST PATH</text>
+<text x="927" y="35" fill="#b8d5da" font-size="17" font-weight="400" text-anchor="end" letter-spacing="0">Local rules stay active if the provider is offline</text>
+<path transform="translate(116 53) scale(1.3333)" d="M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20" fill="none" stroke="#9cebcf" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="132" y="116" fill="#ffffff" font-size="26" font-weight="700" text-anchor="middle" letter-spacing="0">Visitor</text>
+<text x="132" y="145" fill="#b8d5da" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">HTTPS via Nginx</text>
+<path transform="translate(454 53) scale(1.3333)" d="M12 2 3 5v6c0 6 4 9 9 11 5-2 9-5 9-11V5ZM8 12l3 3 5-6" fill="none" stroke="#9cebcf" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="470" y="116" fill="#ffffff" font-size="26" font-weight="700" text-anchor="middle" letter-spacing="0">Aegis</text>
+<text x="470" y="145" fill="#b8d5da" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Access, input and rate checks</text>
+<path transform="translate(803 53) scale(1.3333)" d="M3 4h18v16H3ZM3 9h18M6 6.5h.3M9 6.5h.3M8 14h8" fill="none" stroke="#9cebcf" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="819" y="116" fill="#ffffff" font-size="26" font-weight="700" text-anchor="middle" letter-spacing="0">Website</text>
+<text x="819" y="145" fill="#b8d5da" font-size="18" font-weight="400" text-anchor="middle" letter-spacing="0">Private application</text>
+<path d="M231 99H356" fill="none" stroke="#9cebcf" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(356 99) rotate(0)" fill="none" stroke="#9cebcf" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="293.5" y="86" fill="#9cebcf" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">Request</text>
+<path d="M589 99H712" fill="none" stroke="#9cebcf" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(712 99) rotate(0)" fill="none" stroke="#9cebcf" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="650.5" y="86" fill="#9cebcf" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">Allowed</text>
+<rect x="352" y="157" width="236" height="36" rx="18" fill="#fff0e2" stroke="none" stroke-width="1.5"/>
+<text x="470" y="181" fill="#a4411d" font-size="16" font-weight="700" text-anchor="middle" letter-spacing="0">Refused requests stop here</text>
+<text x="32" y="226" fill="#006e5d" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">BACKGROUND REVIEW</text>
+<text x="927" y="226" fill="#49616c" font-size="17" font-weight="400" text-anchor="end" letter-spacing="0">Automatic mode  /  Signed session</text>
+<path d="M328 150v73q0 12-12 12H169q-12 0-12 12" fill="none" stroke="#006e5d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5"/>
+<circle cx="328" cy="150" r="4" fill="#9cebcf" stroke="none" stroke-width="1"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(157 249) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<rect x="28" y="254" width="264" height="146" rx="13" fill="#ffffff" stroke="#d0dfdd" stroke-width="1.5"/>
+<path transform="translate(44 272) scale(1.0000)" d="M4 20v-7M11 20V4M18 20V9" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="77" y="291" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">Aegis summarizes</text>
+<text x="46" y="326" fill="#49616c" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">Counts and timing</text>
+<text x="46" y="351" fill="#49616c" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">No paths, cookies</text>
+<text x="46" y="376" fill="#49616c" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">or request bodies</text>
+<rect x="344" y="254" width="258" height="146" rx="13" fill="#ffffff" stroke="#d0dfdd" stroke-width="1.5"/>
+<path transform="translate(360 272) scale(1.0000)" d="M8 4h8l5 8-5 8H8l-5-8ZM8 4l4 8h9M8 20l4-8" fill="none" stroke="#365098" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="393" y="291" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">AI model</text>
+<text x="362" y="326" fill="#49616c" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">Recommends watch</text>
+<text x="362" y="351" fill="#49616c" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">or throttle and returns</text>
+<text x="362" y="376" fill="#49616c" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">a confidence score</text>
+<rect x="654" y="254" width="278" height="146" rx="13" fill="#ffffff" stroke="#d0dfdd" stroke-width="1.5"/>
+<path transform="translate(670 272) scale(1.0000)" d="M12 2 3 5v6c0 6 4 9 9 11 5-2 9-5 9-11V5ZM8 12l3 3 5-6" fill="none" stroke="#006e5d" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="703" y="291" fill="#102e39" font-size="20" font-weight="700" text-anchor="start" letter-spacing="0">Aegis verifies</text>
+<text x="672" y="326" fill="#49616c" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">Fresh, corroborated data</text>
+<text x="672" y="351" fill="#49616c" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">8+ suspicious signals</text>
+<text x="672" y="376" fill="#49616c" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">Confidence ≥ 90/100</text>
+<path d="M298 327H336" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(336 327) rotate(0)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M608 327H646" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(646 327) rotate(0)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M793 400V414Q793 426 781 426H172Q160 426 160 438V450" fill="none" stroke="#006e5d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(160 450) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M793 426V450" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(793 450) rotate(90)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="793" cy="426" r="4" fill="#006e5d" stroke="none" stroke-width="1"/>
+<rect x="28" y="458" width="264" height="120" rx="12" fill="#ffffff" stroke="#d0dfdd" stroke-width="1.5"/>
+<text x="46" y="485" fill="#49616c" font-size="13" font-weight="700" text-anchor="start" letter-spacing="1.4">WATCH OR FAILED CHECK</text>
+<text x="46" y="520" fill="#102e39" font-size="21" font-weight="700" text-anchor="start" letter-spacing="0">No new AI limit</text>
+<text x="46" y="550" fill="#49616c" font-size="18" font-weight="400" text-anchor="start" letter-spacing="0">Local rules continue</text>
+<rect x="319" y="458" width="613" height="120" rx="12" fill="#e4f6ef" stroke="#aedccd" stroke-width="1.5"/>
+<text x="338" y="485" fill="#006e5d" font-size="14" font-weight="700" text-anchor="start" letter-spacing="1.4">QUALIFIED THROTTLE</text>
+<text x="338" y="520" fill="#102e39" font-size="21" font-weight="700" text-anchor="start" letter-spacing="0">Pace later requests</text>
+<text x="338" y="550" fill="#006e5d" font-size="18" font-weight="700" text-anchor="start" letter-spacing="0">1 every 2 s for 20 s</text>
+<path d="M540 525H584" fill="none" stroke="#006e5d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="none"/>
+<path d="M-9 -5L0 0-9 5" transform="translate(584 525) rotate(0)" fill="none" stroke="#006e5d" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+<text x="604" y="497" fill="#1c3944" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">3 early retries and another</text>
+<text x="604" y="521" fill="#1c3944" font-size="17" font-weight="400" text-anchor="start" letter-spacing="0">qualifying review can trigger</text>
+<text x="604" y="550" fill="#006e5d" font-size="19" font-weight="700" text-anchor="start" letter-spacing="0">a 60 s cooldown</text>
+<rect x=".75" y=".75" width="958.5" height="603.5" rx="19.3" stroke="#d0dfdd" stroke-width="1.5" fill="none"/></g></svg>
