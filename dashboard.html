@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light">
+  <title>Aegis · Security operations</title>
+  <link rel="stylesheet" href="/dashboard.css">
+  <script defer src="/dashboard.js"></script>
+</head>
+<body>
+  <svg width="0" height="0" class="definitions" aria-hidden="true">
+    <symbol id="shield" viewBox="0 0 36 40">
+      <path fill="currentColor" d="M18 1 35 7v11c0 9-6 16-17 21C7 34 1 27 1 18V7Z"/>
+      <path fill="#112834" d="M18 8 6 27h5l7-11 7 11h5Zm0 13-4 6h8Z"/>
+    </symbol>
+    <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></symbol>
+  </svg>
+  <main id="login" aria-labelledby="signin-title">
+    <form id="signin" autocomplete="off">
+      <div class="brand login-brand"><svg aria-hidden="true"><use href="#shield"/></svg>Aegis</div>
+      <h1 id="signin-title">Sign in</h1>
+        <label for="token">Dashboard token</label>
+        <div class="token-field">
+          <input id="token" name="token" type="password" required autocomplete="off" maxlength="512" spellcheck="false" autocapitalize="off" aria-describedby="token-help login-error" placeholder="Enter your dashboard token" autofocus>
+          <button id="toggle-token" type="button" aria-label="Show dashboard token" aria-pressed="false">Show</button>
+        </div>
+        <p id="token-help" class="field-help">Use the dashboard token supplied during setup.</p>
+        <button id="signin-button" class="primary" type="submit"><span>Sign in</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg></button>
+        <div id="login-error" role="alert" aria-atomic="true"></div>
+    </form>
+  </main>
+  <div id="workspace" hidden>
+    <a class="skip-link" href="#overview">Skip to dashboard</a>
+    <aside aria-label="Dashboard navigation">
+      <div class="brand"><svg aria-hidden="true"><use href="#shield"/></svg>Aegis</div>
+      <span class="nav-label">SECURITY OPERATIONS</span>
+      <nav aria-label="Protection">
+        <a href="#overview" aria-current="location"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Overview</a>
+        <a href="#warnings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 4.1a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3ZM12 9v4m0 4h.01"/></svg>Security warnings</a>
+        <a href="#intelligence" id="intelligence-nav" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8 11 7-5M8 13l7 5M18 8v8"/></svg>Incidents</a>
+        <a href="#reviews"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5M12 7v5l4 2"/></svg>AI decisions</a>
+        <a href="#protection-log"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2h-3M8 2h8v4H8zM7 11h10M7 15h10M7 18h6"/></svg>Protection log</a>
+        <a href="#repository"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 18V5a2 2 0 0 1 2-2h14v18H6a2 2 0 0 1 0-4h14M10 7l-2 3 2 3m4-6 2 3-2 3"/></svg>Repository</a>
+        <a href="#rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h9M17 5h4M3 12h3M11 12h10M3 19h11M19 19h2"/><circle cx="14.5" cy="5" r="2.5"/><circle cx="8.5" cy="12" r="2.5"/><circle cx="16.5" cy="19" r="2.5"/></svg>Local rules</a>
+      </nav>
+      <div class="sidebar-note"><svg aria-hidden="true"><use href="#lock"/></svg><div><strong>Private console</strong><span>Local operator access</span></div></div>
+      <footer>
+        <small id="version"></small>
+        <button id="signout"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4v16h6M9 12h12m-5-5 5 5-5 5"/></svg>Sign out</button>
+      </footer>
+    </aside>
+    <main id="overview" tabindex="-1" aria-labelledby="overview-title">
+      <header class="page-header">
+        <div>
+          <span class="eyebrow">AEGIS / SECURITY OPERATIONS</span>
+          <h1 id="overview-title">Security operations</h1>
+          <div class="site-context"><span class="site-context-label">MONITORING</span><span id="site-origin">—</span></div>
+          <p id="since"></p>
+        </div>
+        <div class="controls">
+          <div class="refresh-status"><span id="connection" role="status"></span><time id="updated"></time></div>
+          <button id="pause">Pause updates</button>
+        </div>
+      </header>
+      <div class="operations-strip" aria-label="Operational summary">
+        <div class="posture-tile">
+          <span class="stat-label">Protection mode</span>
+          <strong id="posture-label" class="posture-value">—</strong>
+          <span class="stat-note">Current operating mode</span>
+        </div>
+        <a class="stat-tile" href="#warnings">
+          <span class="stat-label">Security warnings <span aria-hidden="true">↗</span></span>
+          <strong id="warnings-count">—</strong>
+          <span class="stat-note">Prioritized for review</span>
+        </a>
+        <a class="stat-tile" href="#reviews">
+          <span class="stat-label">Active restrictions <span aria-hidden="true">↗</span></span>
+          <strong id="active-restrictions">—</strong>
+          <span class="stat-note">AI pacing and cooldowns</span>
+        </a>
+        <a class="stat-tile" href="#traffic-title">
+          <span class="stat-label">Request rate <span aria-hidden="true">↗</span></span>
+          <strong id="request-rate">—</strong>
+          <span class="stat-note">Latest 5s interval</span>
+        </a>
+        <a class="stat-tile" href="#protection-log">
+          <span class="stat-label">Rejected share <span aria-hidden="true">↗</span></span>
+          <strong id="block-rate">—</strong>
+          <span class="stat-note">Of requests since restart</span>
+        </a>
+      </div>
+      <section id="security-assessment" aria-labelledby="assessment-title" hidden>
+        <div class="heading">
+          <h2 id="assessment-title">Security assessment</h2>
+          <a href="#warnings">Review warnings <span aria-hidden="true">↓</span></a>
+        </div>
+        <div class="assessment-grid">
+          <div>
+            <div class="heading"><h3>Site checks</h3><span id="assessment-posture" class="badge"></span></div>
+            <p id="assessment-findings"></p>
+          </div>
+          <div>
+            <div class="heading"><h3 id="assessment-window"></h3><span id="assessment-traffic" class="badge"></span></div>
+            <p id="assessment-access"></p>
+            <p id="assessment-database"></p>
+            <p id="assessment-pressure"></p>
+            <p id="assessment-response"></p>
+          </div>
+        </div>
+        <p id="assessment-note" hidden>Some events are no longer in the log. Traffic counts may be incomplete.</p>
+        <p class="section-description">Supported checks and recent traffic can flag risks. They cannot confirm or rule out a compromise.</p>
+      </section>
+      <section id="challenge-panel" aria-labelledby="challenge-title" hidden>
+        <div>
+          <span class="eyebrow">STRONG PROTECTION</span>
+          <h2 id="challenge-title">Anonymous verification</h2>
+        </div>
+        <button id="challenge-toggle" type="button" role="switch" aria-checked="false" aria-labelledby="challenge-title" aria-describedby="challenge-help" disabled>
+          <span id="challenge-state" aria-hidden="true"></span><span class="switch-track" aria-hidden="true"></span>
+        </button>
+        <p id="challenge-help">Ask readers to confirm rapid page visits without signing in. Changes apply to this instance until Aegis restarts.</p>
+        <p id="challenge-notice" role="status" aria-atomic="true"></p>
+      </section>
+      <div class="summary">
+        <section class="traffic-card" aria-labelledby="traffic-title">
+          <div class="heading">
+            <div><span class="eyebrow">LIVE TELEMETRY</span><h2 id="traffic-title">Site traffic</h2></div>
+            <span id="mode" class="badge"></span>
+          </div>
+          <dl class="totals">
+            <div><dt>Requests</dt><dd id="requests"></dd><span class="metric-note">Total received</span></div>
+            <div><dt>Forwarded</dt><dd id="forwarded"></dd><span class="metric-note">Sent to origin</span></div>
+            <div><dt>Rejected</dt><dd id="rejected"></dd><span class="metric-note">Stopped by Aegis</span></div>
+            <div><dt>Origin failures</dt><dd id="failures"></dd><span class="metric-note">Upstream errors</span></div>
+          </dl>
+          <div class="chart-heading"><h3>Request volume</h3><span>Last 5 minutes</span></div>
+          <div id="chart"></div>
+          <div class="legend"><span>Requests</span><span>Rejected</span><small>5s intervals</small></div>
+        </section>
+        <section class="monitor-card" aria-labelledby="monitor-title">
+          <div class="heading">
+            <div><span class="eyebrow">INTELLIGENCE</span><h2 id="monitor-title">AI monitor</h2></div>
+            <span id="health" class="badge"></span>
+          </div>
+          <p id="model"></p>
+          <div id="budget">
+            <div class="heading"><span>All calls today (UTC)</span><strong id="used"></strong></div>
+            <progress id="progress" aria-label="Daily AI calls used"></progress>
+            <dl class="pairs">
+              <div><dt>Traffic policy</dt><dd id="action"></dd></div>
+              <div><dt>Calls per minute limit</dt><dd id="limit"></dd></div>
+              <div><dt>Queued traffic reviews</dt><dd id="queue"></dd></div>
+              <div><dt>Active pacing</dt><dd id="active-pacing"></dd></div>
+              <div><dt>Active cooldowns</dt><dd id="active"></dd></div>
+            </dl>
+          </div>
+          <p id="health-note"></p>
+        </section>
+      </div>
+      <section id="warnings" aria-labelledby="triage">
+        <div class="heading">
+          <div><span class="eyebrow">OPERATOR ATTENTION</span><h2 id="triage">Security warnings</h2></div>
+          <span class="section-context">Current posture</span>
+        </div>
+        <p class="section-description">Review access denials, traffic limits, provider health and repository findings.</p>
+        <div id="warnings-list"><div class="empty">Waiting for the current security posture.</div></div>
+      </section>
+      <section id="intelligence" aria-labelledby="intel-title" hidden>
+        <div class="heading">
+          <div><span class="eyebrow">INCIDENT INTELLIGENCE</span><h2 id="intel-title">Incident review</h2></div>
+          <span id="intel-health" class="badge"></span>
+        </div>
+        <div class="intel-strip">
+          <div><strong id="intel-instance"></strong><p id="intel-sync"></p></div>
+          <div><strong id="intel-drift"></strong><p id="intel-instances"></p></div>
+          <div><strong id="intel-sharing"></strong><p id="intel-losses"></p></div>
+        </div>
+        <div class="heading"><h3>Traffic baselines</h3><small id="intel-policy"></small></div>
+        <p class="section-description">Compare the latest complete minute with the learned average. A route needs five sampled minutes before it can raise an alert.</p>
+        <div id="intel-baselines"></div>
+        <div class="heading"><h3>Recent incidents</h3><small id="incident-count"></small></div>
+        <div class="incident-browser">
+          <div id="incident-list" role="group" aria-label="Select an incident"></div>
+          <article id="incident-detail" aria-labelledby="incident-title" hidden>
+            <div class="heading"><span id="incident-priority" class="badge"></span><button id="incident-export" class="export-button">Download JSON</button></div>
+            <h3 id="incident-title"></h3>
+            <code id="incident-id"></code>
+            <p id="incident-span"></p>
+            <p id="incident-summary"></p>
+            <p id="incident-anomaly"></p>
+            <div class="incident-guidance">
+              <strong>Recommended next step</strong>
+              <p id="incident-step"></p>
+              <p id="incident-advice"></p>
+            </div>
+            <h3>Evidence timeline</h3>
+            <ol id="incident-timeline"></ol>
+            <p id="incident-omitted"></p>
+            <h3>Related incidents</h3>
+            <div id="incident-related"></div>
+            <h3>Operator review <span class="badge" id="incident-review"></span></h3>
+            <p>Feedback informs future priorities. Traffic rules stay unchanged.</p>
+            <div id="incident-controls">
+              <button id="incident-confirm" disabled>Confirm incident</button>
+              <button id="incident-false-positive" disabled>False positive</button>
+              <button id="incident-reset" disabled>Reset review</button>
+            </div>
+            <div id="incident-history"></div>
+          </article>
+        </div>
+        <p id="incident-notice" role="status"></p>
+      </section>
+      <section id="reviews" aria-labelledby="reviews-title">
+        <div class="heading">
+          <div><span class="eyebrow">DECISION LOG</span><h2 id="reviews-title">Recent AI traffic decisions</h2></div>
+          <div class="decision-filters">
+            <label class="search-field" for="decision-search"><span class="sr-only">Search AI decisions</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="decision-search" type="search" placeholder="Search decisions" autocomplete="off"></label>
+          <select id="filter" aria-label="Filter AI traffic decisions">
+            <option value="all">All outcomes</option>
+            <option value="paced">Rate limited</option>
+            <option value="throttled">Throttled</option>
+            <option value="observed">Observe only</option>
+            <option value="challenge">Reading check</option>
+            <option value="watch">Watch</option>
+            <option value="unconfirmed">Unconfirmed</option>
+            <option value="expired">Expired</option>
+            <option value="errors">Provider errors</option>
+          </select>
+          </div>
+        </div>
+        <p class="section-description">Compare the model’s assessment with the action Aegis took. Open Details for the policy checks and evidence. Latest 64 decisions.</p>
+        <div id="agent-status" aria-label="AI agent activity on this instance" role="group" hidden></div>
+        <div id="decisions"></div>
+        <div id="paging" hidden>
+          <small id="range"></small>
+          <button id="prev" aria-label="Previous AI decisions">Previous</button>
+          <button id="next" aria-label="Next AI decisions">Next</button>
+        </div>
+      </section>
+      <section id="protection-log" aria-labelledby="log-title">
+        <div class="heading">
+          <div><span class="eyebrow">EVENT INVESTIGATION</span><h2 id="log-title">Protection log <span id="log-count" class="badge"></span></h2></div>
+          <button id="log-export" class="export-button" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v5h16v-5"/></svg>Export view</button>
+        </div>
+        <p class="section-description">Local enforcement, observations and detection signals, newest first.</p>
+        <div class="log-toolbar">
+          <label class="search-field" for="log-search"><span class="sr-only">Search protection events</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg><input id="log-search" type="search" placeholder="Search reason or route…" autocomplete="off"></label>
+          <label class="log-filter" for="log-severity"><span>Severity</span><select id="log-severity"><option value="all">All severities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option><option value="info">Info</option></select></label>
+          <label class="log-filter" for="log-source"><span>Source</span><select id="log-source"><option value="all">All sources</option><option value="local">Local rules</option><option value="ai">AI monitor</option></select></label>
+          <label class="log-filter" for="log-action"><span>Action</span><select id="log-action"><option value="all">All actions</option><option value="blocked">Blocked</option><option value="observed">Observed</option><option value="signal">Signal</option></select></label>
+          <label class="log-filter" for="log-window"><span>Time range</span><select id="log-window"><option value="all">All retained</option><option value="15">Last 15 min</option><option value="60">Last hour</option></select></label>
+          <button id="log-clear" type="button">Clear filters</button>
+        </div>
+        <div class="log-context"><p id="log-summary" role="status">Waiting for protection events.</p><span>Latest 256 events retained</span></div>
+        <div id="log-entries"></div>
+        <div id="log-paging" hidden><small id="log-range"></small><button id="log-prev" aria-label="Previous protection events">Previous</button><button id="log-next" aria-label="Next protection events">Next</button></div>
+        <p class="privacy-note"><svg aria-hidden="true"><use href="#lock"/></svg>Events stay in memory and reset on restart. Request URLs, IP addresses and credentials are omitted.</p>
+      </section>
+      <section id="repository" aria-labelledby="repo-title">
+        <div class="heading">
+          <div><span class="eyebrow">EXPOSURE REVIEW</span><h2 id="repo-title">Repository and server checks</h2></div>
+          <span id="repo-state" class="badge"></span>
+          <button id="repo-check" hidden>Check now</button>
+        </div>
+        <p id="repo-notice" role="status"></p>
+        <div id="repo-summary"></div>
+        <p id="repo-coverage"></p>
+        <p id="repo-schedule"></p>
+        <ul id="repo-issues"></ul>
+        <div id="repo-ai" role="status" aria-atomic="true" hidden></div>
+        <div id="repo-findings"></div>
+        <div id="repo-paging" hidden>
+          <small id="repo-range"></small>
+          <button id="repo-prev" aria-label="Previous repository findings">Previous</button>
+          <button id="repo-next" aria-label="Next repository findings">Next</button>
+        </div>
+      </section>
+      <section id="rules" aria-labelledby="rules-title">
+        <span class="eyebrow">DETERMINISTIC PROTECTION</span><h2 id="rules-title">Local rules</h2>
+        <div class="reasons">
+          <div><h3>Rejection reasons</h3><div id="blocks"></div></div>
+          <div><h3>Observations</h3><div id="observed"></div></div>
+          <div><h3>Signals</h3><div id="signals"></div></div>
+        </div>
+        <div class="route-heading"><h3>Route activity</h3><small>Configured route totals since restart</small></div>
+        <div id="routes"></div>
+      </section>
+      <div class="dashboard-footnote"><span>Aegis · Security operations</span><small>Times in your local timezone · Metrics and in-memory logs reset on restart</small></div>
+    </main>
+  </div>
+</body>
+</html>

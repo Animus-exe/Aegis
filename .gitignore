@@ -1,0 +1,29 @@
+# Local binaries and build output
+/aegis
+/aegis.exe
+/dist/
+/bin/
+*.test
+*.out
+*.zip
+*.tar.gz
+.DS_Store
+
+# Site configuration, credentials and local reports
+*.json
+!config.server.example.json
+!policy.example.json
+.env
+.env.*
+*.token
+*.key
+*.pem
+*.log
+*.sarif
+*.json.lock
+.aegis-*
+
+# Development and evaluation files live outside the public source tree
+*_test.go
+/lab/
+/testdata/

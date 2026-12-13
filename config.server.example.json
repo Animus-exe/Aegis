@@ -1,0 +1,26 @@
+{
+  "mode": "enforce",
+  "listenPort": 8787,
+  "publicOrigin": "https://example.com",
+  "upstreamOrigin": "http://127.0.0.1:8080",
+  "trustedProxies": ["127.0.0.1"],
+  "denyPrefixes": ["/.env", "/.git", "/.svn", "/.hg"],
+  "clientIndicators": {
+    "artexEnrich": "block",
+    "normaWebFetch": "block"
+  },
+  "probing": {
+    "action": "throttle",
+    "distinctPaths": 16,
+    "windowSeconds": 30,
+    "cooldownSeconds": 30
+  },
+  "routes": [
+    {
+      "id": "site",
+      "prefix": "/",
+      "access": "public",
+      "methods": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+    }
+  ]
+}

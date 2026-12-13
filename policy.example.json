@@ -1,0 +1,48 @@
+{
+  "strictPublicRoutes": true,
+  "budgetGroups": [
+    {
+      "id": "catalog",
+      "clientRate": {"capacity": 12, "refillPerSecond": 2},
+      "aggregateRate": {"capacity": 80, "refillPerSecond": 20}
+    }
+  ],
+  "routes": [
+    {
+      "id": "home",
+      "prefix": "/",
+      "match": "exact",
+      "access": "public",
+      "methods": ["GET", "HEAD"],
+      "contract": {"action": "reject"}
+    },
+    {
+      "id": "items",
+      "prefix": "/items",
+      "match": "exact",
+      "access": "public",
+      "methods": ["GET", "HEAD"],
+      "budgetGroup": "catalog",
+      "cost": 2,
+      "contract": {
+        "action": "reject",
+        "query": [{"name": "page", "type": "uint", "min": 1, "max": 100}]
+      }
+    },
+    {
+      "id": "item",
+      "prefix": "/items",
+      "access": "public",
+      "methods": ["GET", "HEAD"],
+      "budgetGroup": "catalog",
+      "contract": {"action": "reject", "segments": ["uint"]}
+    },
+    {
+      "id": "staff",
+      "prefix": "/staff",
+      "access": "private",
+      "methods": ["GET", "HEAD"],
+      "credentialIds": ["gateway"]
+    }
+  ]
+}

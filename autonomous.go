@@ -1,0 +1,105 @@
+package main
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+	"unicode/utf8"
+)
+
+const autonomousUsage = `aegis --init-autonomous --public https://SITE --upstream http://127.0.0.1:PORT
+    --provider openai|anthropic|deepseek|compatible --model MODEL
+    (--app-auth | --policy /absolute/routes.json [--gateway-token /new/token])
+    [--endpoint https://HOST/v1/chat/completions]  Required only for compatible
+    [--key-file /etc/aegis/ai.key]               Read the credential at startup
+    [--history /var/lib/aegis/history.json]      Keep aggregate incidents for 30 days
+    [--instance edge-1] [--dashboard-token /absolute/token]
+    [--observe]                                Observe AI recommendations while local rules enforce
+
+--app-auth forwards permitted paths to the application for authentication.
+--policy imports a strict route list. Private routes need a new 7-day gateway token.
+Use absolute file paths. Supply secrets separately, never as command arguments.
+Writes server JSON to stdout. No network calls. Use --check-server before starting.`
+
+type autonomousOptions struct {
+	endpoint, dashboard, history, instance string
+}
+
+func initAutonomous(args []string, out io.Writer) error {
+	if len(args) == 1 && args[0] == "--help" {
+		_, err := fmt.Fprintln(out, autonomousUsage)
+		return err
+	}
+	settings := map[string]string{
+		"--key-file": "/etc/aegis/ai.key", "--history": "/var/lib/aegis/history.json", "--instance": "edge-1",
+	}
+	seen := make(map[string]bool)
+	for len(args) > 0 {
+		name := args[0]
+		args = args[1:]
+		if seen[name] {
+			return errors.New("repeated --init-autonomous option")
+		}
+		seen[name] = true
+		switch name {
+		case "--app-auth", "--observe":
+			continue
+		case "--public", "--upstream", "--provider", "--model", "--endpoint",
+			"--key-file", "--history", "--instance", "--dashboard-token", "--policy", "--gateway-token":
+			if len(args) == 0 || strings.HasPrefix(args[0], "-") || strings.TrimSpace(args[0]) == "" || !utf8.ValidString(args[0]) {
+				return fmt.Errorf("missing or invalid value for %s", name)
+			}
+			settings[name], args = args[0], args[1:]
+		default:
+			return errors.New("unknown option or positional argument, see --init-autonomous --help")
+		}
+	}
+	for _, name := range []string{"--public", "--upstream", "--provider", "--model"} {
+		if !seen[name] {
+			return fmt.Errorf("%s is required, see --init-autonomous --help", name)
+		}
+	}
+	if seen["--app-auth"] == seen["--policy"] || seen["--app-auth"] && seen["--gateway-token"] {
+		return errors.New("choose --app-auth or --policy, with --gateway-token only for a policy with private routes")
+	}
+	if (settings["--provider"] == "compatible") != seen["--endpoint"] {
+		return errors.New("supply --endpoint only and always for the compatible provider")
+	}
+	files := map[string]bool{settings["--history"] + ".lock": true}
+	for _, name := range []string{"--key-file", "--history", "--policy", "--gateway-token", "--dashboard-token"} {
+		if path := settings[name]; path != "" {
+			if !secretPath(path) || files[path] {
+				return fmt.Errorf("use a separate, clean absolute file path for %s", name)
+			}
+			files[path] = true
+		}
+	}
+	opts := setupOptions{
+		level: "balanced", action: "throttle", keyFile: settings["--key-file"],
+		provider: settings["--provider"], model: settings["--model"],
+		autonomous: &autonomousOptions{
+			endpoint: settings["--endpoint"], dashboard: settings["--dashboard-token"],
+			instance: settings["--instance"], history: settings["--history"],
+		},
+	}
+	if seen["--observe"] {
+		opts.action = "observe"
+	}
+	return initialize(settings["--public"], settings["--upstream"], settings["--gateway-token"], settings["--policy"], &opts, out)
+}
+
+func (a *autonomousOptions) apply(cfg map[string]any) {
+	ai := cfg["ai"].(map[string]any)
+	ai["sessionCookie"], ai["reviewIncidents"] = true, true
+	ai["allowAddressEnforcement"] = false
+	ai["maxCallsPerMinute"], ai["maxCallsPerDay"] = 6, 200
+	ai["minConfidence"], ai["minSignals"], ai["cooldownSeconds"] = 90, 8, 60
+	if a.endpoint != "" {
+		ai["endpoint"] = a.endpoint
+	}
+	cfg["intelligence"] = IntelligenceConfig{Instance: a.instance, File: a.history, RetentionDays: 30}
+	if a.dashboard != "" {
+		cfg["dashboard"] = DashboardConfig{Port: 8788, TokenFile: a.dashboard}
+	}
+}
