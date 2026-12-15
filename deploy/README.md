@@ -49,7 +49,7 @@ Fresh guided installs use this mode automatically. For terminal-based setup, add
 
 For an existing installation, [back up the installed binary and configuration and upgrade Aegis](#upgrade-to-0210). Keep the previous key file protected for rollback. The fresh installer refuses to overwrite existing deployments.
 
-1. Enable the [private dashboard](../OPERATIONS.md#dashboard) with a dedicated generated token. Keep the dashboard off public routes. Anyone with dashboard access can replace or disconnect the provider in this mode.
+1. Enable the [private dashboard](../docs/OPERATIONS.md#dashboard) with a dedicated generated token. Keep the dashboard off public routes. Anyone with dashboard access can replace or disconnect the provider in this mode.
 2. In the existing `ai` object, keep the action, budgets, route selection and review flags. Remove `keyFile`, `provider`, `model`, `endpoint`, `incidentModel` and `repositoryModel` if present. Add `"dashboardFile": "/var/lib/aegis/provider.json"`. Use a new file path outside the site and repository. Each process needs its own file.
 3. Confirm that the service account owns the private state directory, then validate and restart during your maintenance window.
 
@@ -78,7 +78,7 @@ printf 'OpenAI API model ID: '
 read -r model
 ```
 
-Choose **one** of the two configurations below. Both enable local enforcement, automatic traffic decisions, incident advice and 30 days of local history. For a measured rollout, include `--observe` to withhold AI traffic restrictions while local rules still enforce. To add the optional dashboard, include `--dashboard-token /etc/aegis/dashboard.token` and [create its token](../OPERATIONS.md#dashboard) before validation.
+Choose **one** of the two configurations below. Both enable local enforcement, automatic traffic decisions, incident advice and 30 days of local history. For a measured rollout, include `--observe` to withhold AI traffic restrictions while local rules still enforce. To add the optional dashboard, include `--dashboard-token /etc/aegis/dashboard.token` and [create its token](../docs/OPERATIONS.md#dashboard) before validation.
 
 | Provider | Initializer options |
 | --- | --- |
@@ -91,7 +91,7 @@ Enter a model ID supported by your account. Use only an inference service you tr
 
 ### Existing application login
 
-Choose this when the application already authenticates and authorizes users. The generated public route permits GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS across the site. Local rate, probe and protected-path controls still apply. Review this scope before exposing traffic. Aegis 0.21.0 also enables [access denial limits](../OPERATIONS.md#limit-repeated-access-denials) and [reading limits by directory](../OPERATIONS.md#reading-limits) on new application profiles. Check the effect on shared networks, API calls and legitimate bulk readers before rollout.
+Choose this when the application already authenticates and authorizes users. The generated public route permits GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS across the site. Local rate, probe and protected-path controls still apply. Review this scope before exposing traffic. Aegis 0.21.0 also enables [access denial limits](../docs/OPERATIONS.md#limit-repeated-access-denials) and [reading limits by directory](../docs/OPERATIONS.md#reading-limits) on new application profiles. Check the effect on shared networks, API calls and legitimate bulk readers before rollout.
 
 ```sh
 /opt/aegis/aegis --init-autonomous \
@@ -137,9 +137,9 @@ Choose this when you know the complete set of public paths, methods and input fi
   > "$config_dir/config.json"
 ```
 
-Use an absolute, new gateway token path. The command creates a seven-day token. Store it in your trusted gateway's secret manager, send it over HTTPS in `X-Aegis-Access-Token` and [rotate before expiry](../OPERATIONS.md#rotate-a-gateway-token). Keep it out of client-side code, URLs and logs. Use an authenticated gateway that strips incoming credential headers before inserting its own. Omit `--gateway-token` for an all-public policy.
+Use an absolute, new gateway token path. The command creates a seven-day token. Store it in your trusted gateway's secret manager, send it over HTTPS in `X-Aegis-Access-Token` and [rotate before expiry](../docs/OPERATIONS.md#rotate-a-gateway-token). Keep it out of client-side code, URLs and logs. Use an authenticated gateway that strips incoming credential headers before inserting its own. Omit `--gateway-token` for an all-public policy.
 
-A strict public route needs a rejecting contract and an exact match or explicit path segments. The limit is 64 routes. Check generated filenames, forms and dynamic paths against the [contract rules](../OPERATIONS.md#tune-a-route-policy). For a private-only service use `--init-private` instead.
+A strict public route needs a rejecting contract and an exact match or explicit path segments. The limit is 64 routes. Check generated filenames, forms and dynamic paths against the [contract rules](../docs/OPERATIONS.md#tune-a-route-policy). For a private-only service use `--init-private` instead.
 
 ## Provision the provider key
 
@@ -165,7 +165,7 @@ The dashboard runs this check on **Test & connect** and **Test & replace**. With
 sudo -u aegis /opt/aegis/aegis --check-provider /etc/aegis/config.json
 ```
 
-Expect `traffic OK` and `incident OK`. Enabling repository review adds `repository OK`. Resolve key, network, quota or response-format errors before relying on automatic reviews. This check verifies the provider contract. Use [runtime health](../OPERATIONS.md#verify-autonomous-protection) to see whether site activity has triggered a successful review.
+Expect `traffic OK` and `incident OK`. Enabling repository review adds `repository OK`. Resolve key, network, quota or response-format errors before relying on automatic reviews. This check verifies the provider contract. Use [runtime health](../docs/OPERATIONS.md#verify-autonomous-protection) to see whether site activity has triggered a successful review.
 
 ## Start the service
 
@@ -261,8 +261,8 @@ These checks cover the configured access policy for clients whose requests pass 
 - For each private HTTPS hostname, check a configured path with and without a valid grant. Expect a successful authorized read with `Cache-Control: private, no-store` and a 401 with zero app contacts for the missing grant. With mutual TLS, use a trusted client certificate for both checks. Independently confirm that missing and untrusted certificates stop at Nginx.
 - Where reader and editor credentials have different method limits, verify a reader can view a test record, a reader update stops before the app, and an authorized editor update changes only that record. Check stored data and app contacts alongside Aegis counters.
 - On isolated staging only, check the outage case. With Aegis unavailable, Nginx should return a gateway error and the app should receive zero requests. Restore Aegis and repeat the authorized read.
-- Review `aegis_metrics` for unexpected refusals and upstream failures. Confirm history sync, budget and [traffic review status](../OPERATIONS.md#verify-autonomous-protection). Keep the dashboard off public routes.
-- If you staged with `--observe`, use the [promotion steps](../OPERATIONS.md#verify-autonomous-protection) once normal user journeys and proposed decisions look correct.
+- Review `aegis_metrics` for unexpected refusals and upstream failures. Confirm history sync, budget and [traffic review status](../docs/OPERATIONS.md#verify-autonomous-protection). Keep the dashboard off public routes.
+- If you staged with `--observe`, use the [promotion steps](../docs/OPERATIONS.md#verify-autonomous-protection) once normal user journeys and proposed decisions look correct.
 
 ## Upgrade to 0.21.0
 
@@ -270,12 +270,12 @@ The guided installer is for new installations. On an existing host, keep the cur
 
 1. Download the [Linux archive for your CPU and SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/tag/v0.21.0). In a new directory containing just those two files, run `sha256sum --check --ignore-missing SHA256SUMS`. Confirm the archive name and an `OK` result before extraction.
 2. Run the extracted binary with `--version` and validate the existing configuration with `--check-server` as the service user. Install the verified binary at your current path. Keep the existing service account and credentials. For a coordinated deployment, upgrade all incident history readers and writers before enabling new rules.
-3. Review the [client indicator settings](../OPERATIONS.md#tune-a-route-policy). Aegis recognizes more versions of `artex-enrich` and reserves the `__Host-aegis-visit` cookie in both directions even with tracking disabled. Check that your app uses a different cookie name.
-4. Existing configurations retain their route settings. Review [access denial limits](../OPERATIONS.md#limit-repeated-access-denials), [reading limits](../OPERATIONS.md#reading-limits) and [session caching](../OPERATIONS.md#protect-application-sessions-from-caching) before opting in. If the site already serves HTTP/3, install the new [HTTP/3 location](#http3-listeners) from the archive and review local customizations before switching includes.
+3. Review the [client indicator settings](../docs/OPERATIONS.md#tune-a-route-policy). Aegis recognizes more versions of `artex-enrich` and reserves the `__Host-aegis-visit` cookie in both directions even with tracking disabled. Check that your app uses a different cookie name.
+4. Existing configurations retain their route settings. Review [access denial limits](../docs/OPERATIONS.md#limit-repeated-access-denials), [reading limits](../docs/OPERATIONS.md#reading-limits) and [session caching](../docs/OPERATIONS.md#protect-application-sessions-from-caching) before opting in. If the site already serves HTTP/3, install the new [HTTP/3 location](#http3-listeners) from the archive and review local customizations before switching includes.
 5. Validate the installed files, restart the service during a maintenance window and [verify the cutover](#verify-the-cutover). If you enable [private-only startup](#optional-private-only-startup-check), keep the systemd override with the matching binary.
 
 ## Change or roll back
 
-The service unit creates a private `/var/lib/aegis` directory. [Incident history](../INTELLIGENCE.md) uses it only when configured. Protect that file separately. A rollback to a version without history support also requires its compatible configuration. For multiple hosts, read the [coordinator recovery procedure](../COORDINATION.md#verification-and-recovery).
+The service unit creates a private `/var/lib/aegis` directory. [Incident history](../docs/INTELLIGENCE.md) uses it only when configured. Protect that file separately. A rollback to a version without history support also requires its compatible configuration. For multiple hosts, read the [coordinator recovery procedure](../docs/COORDINATION.md#verification-and-recovery).
 
 Save a protected copy of the current binary, configuration and Nginx files before making changes. Run `--check-server` as the service user and `nginx -t` before restarting Aegis and reloading Nginx. Restarting Aegis resets in-memory counters, limits and sessions and may briefly interrupt requests. If checks fail, restore the matching files, validate them and restart the affected services. Keep the application isolated throughout.

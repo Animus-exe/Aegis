@@ -7,12 +7,13 @@
   <a href="#dashboard">Dashboard</a> &nbsp;·&nbsp;
   <a href="#how-protection-works">How it works</a> &nbsp;·&nbsp;
   <a href="#site-checks">Site checks</a> &nbsp;·&nbsp;
+  <a href="#repository-layout">Repository</a> &nbsp;·&nbsp;
   <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.21.0">Downloads ↗</a>
 </p>
 
 **Aegis is a reverse proxy for websites and APIs.** It runs as a single Go binary between Nginx and your application. Local rules check access, limit repeated requests and cap the work your app accepts. Optional AI reviews run in the background.
 
-**New in [0.21.0](https://github.com/Animus-exe/Aegis/releases/tag/v0.21.0)** · [HTTP/3 support for Nginx](deploy/README.md#http3-listeners) · [Private-only services](deploy/README.md#optional-private-only-startup-check) · [Read-only credentials](OPERATIONS.md#limit-a-gateway-credential-by-http-method) · [Upgrade guide](deploy/README.md#upgrade-to-0210)
+**New in [0.21.0](https://github.com/Animus-exe/Aegis/releases/tag/v0.21.0)** · [HTTP/3 support for Nginx](deploy/README.md#http3-listeners) · [Private-only services](deploy/README.md#optional-private-only-startup-check) · [Read-only credentials](docs/OPERATIONS.md#limit-a-gateway-credential-by-http-method) · [Upgrade guide](deploy/README.md#upgrade-to-0210)
 
 [![Aegis dashboard showing live request volume, active restrictions, security warnings and AI call usage](docs/images/overview.png)](docs/images/overview.png)
 
@@ -103,7 +104,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 [Verify login, redirects and API access](deploy/README.md#verify-the-cutover) on each enabled protocol.
 
-**Private services.** Use [`--private-only`](deploy/README.md#optional-private-only-startup-check) during validation and startup to reject a missing route list or any public route. [Limit each credential by HTTP method](OPERATIONS.md#limit-a-gateway-credential-by-http-method) so readers and editors can share a route with different permissions. Aegis checks the credential and route regardless of the client’s name.
+**Private services.** Use [`--private-only`](deploy/README.md#optional-private-only-startup-check) during validation and startup to reject a missing route list or any public route. [Limit each credential by HTTP method](docs/OPERATIONS.md#limit-a-gateway-credential-by-http-method) so readers and editors can share a route with different permissions. Aegis checks the credential and route regardless of the client’s name.
 
 **Public and mixed sites.** Keep the standard startup command. Your app remains responsible for user permissions on public routes. Use [explicit route policies](deploy/README.md#strict-route-policy) to require a gateway credential on selected paths.
 
@@ -116,7 +117,7 @@ ssh -N -o ExitOnForwardFailure=yes \
   -L 127.0.0.1:8788:127.0.0.1:8788 user@your-server
 ```
 
-Use the [AI provider panel](#connect-your-ai-provider) to manage keys. Select any screenshot for a full-size view. Keep the dashboard off public routes. [Dashboard access](OPERATIONS.md#dashboard) · [Verify model access](deploy/README.md#verify-model-access) · [Read health states](OPERATIONS.md#verify-autonomous-protection)
+Use the [AI provider panel](#connect-your-ai-provider) to manage keys. Select any screenshot for a full-size view. Keep the dashboard off public routes. [Dashboard access](docs/OPERATIONS.md#dashboard) · [Verify model access](deploy/README.md#verify-model-access) · [Read health states](docs/OPERATIONS.md#verify-autonomous-protection)
 
 ### Why did Aegis limit a session?
 
@@ -140,17 +141,17 @@ Expand a decision to compare the model’s recommendation with the local evidenc
   </picture>
 </a>
 
-[Traffic review settings](AGENTS-GUIDE.md#start-with-automatic-protection) · [Local access policies](OPERATIONS.md#tune-a-route-policy) · [Monitor or pause AI limits](OPERATIONS.md#verify-autonomous-protection)
+[Traffic review settings](docs/AGENTS-GUIDE.md#start-with-automatic-protection) · [Local access policies](docs/OPERATIONS.md#tune-a-route-policy) · [Monitor or pause AI limits](docs/OPERATIONS.md#verify-autonomous-protection)
 
 ### Local protection
 
 New autonomous `--app-auth` configurations apply these controls even when no AI provider is connected.
 
-- **Access denials.** [Limit repeated 401 and 403 responses](OPERATIONS.md#limit-repeated-access-denials) across distinct paths. Separate session and address limits help account for visitors on shared networks.
-- **Missing pages and bulk reads.** [Track missing paths per visitor](OPERATIONS.md#tune-a-route-policy) and [pace repeated HTML reads by directory](OPERATIONS.md#reading-limits). The installer’s `observe` choice applies only to AI actions.
-- **Session privacy.** [Prevent caching of personalized responses](OPERATIONS.md#protect-application-sessions-from-caching) when Aegis sees application cookies, authorization headers or access denials.
+- **Access denials.** [Limit repeated 401 and 403 responses](docs/OPERATIONS.md#limit-repeated-access-denials) across distinct paths. Separate session and address limits help account for visitors on shared networks.
+- **Missing pages and bulk reads.** [Track missing paths per visitor](docs/OPERATIONS.md#tune-a-route-policy) and [pace repeated HTML reads by directory](docs/OPERATIONS.md#reading-limits). The installer’s `observe` choice applies only to AI actions.
+- **Session privacy.** [Prevent caching of personalized responses](docs/OPERATIONS.md#protect-application-sessions-from-caching) when Aegis sees application cookies, authorization headers or access denials.
 
-You can also [cap concurrent work across a group of routes](OPERATIONS.md#tune-a-route-policy). Product labels are optional signals. Aegis can recognize self-reported ARTEX traffic, but a label cannot authenticate a client.
+You can also [cap concurrent work across a group of routes](docs/OPERATIONS.md#tune-a-route-policy). Product labels are optional signals. Aegis can recognize self-reported ARTEX traffic, but a label cannot authenticate a client.
 
 <details>
 <summary><strong>Session scope, call budgets and deployment limits</strong></summary>
@@ -169,11 +170,24 @@ You can also [cap concurrent work across a group of routes](OPERATIONS.md#tune-a
 
 Enable repository checks to inspect a read-only copy of the code you deploy. Aegis can also import existing SARIF reports from source and server scanners. The optional AI reviewer suggests what to investigate first. Your team verifies and applies fixes.
 
-[Enable repository checks and SARIF imports](OPERATIONS.md#repository-checks) · [Configure the repository reviewer](AGENTS-GUIDE.md#configure-the-roles)
+[Enable repository checks and SARIF imports](docs/OPERATIONS.md#repository-checks) · [Configure the repository reviewer](docs/AGENTS-GUIDE.md#configure-the-roles)
+
+## Repository layout
+
+| Folder | Contents |
+| --- | --- |
+| [`deploy/`](deploy/) | Nginx locations, the systemd unit and the Linux deployment guide |
+| [`docs/`](docs/) | Operator guides and dashboard screenshots |
+| [`examples/`](examples/) | [Server configuration](examples/config.server.example.json) and [route policy](examples/policy.example.json) |
+| [`internal/aegis/`](internal/aegis/) | Command handling, reverse proxy, access policies, AI reviews and dashboard API |
+| [`web/`](web/) | Dashboard HTML, CSS and JavaScript embedded in the binary |
+| [`licenses/`](licenses/) | Third-party licenses and notices |
+
+Run `go build .` from the repository root. The [entry point](main.go) starts the [Aegis CLI](internal/aegis/cli.go). Rebuild after changing the dashboard assets or embedded server configuration.
 
 ## Guides
 
-[Deployment and rollback](deploy/README.md) · [Operations](OPERATIONS.md) · [AI reviewers](AGENTS-GUIDE.md) · [Incidents](INTELLIGENCE.md) · [Policy simulation](simulation.md) · [Multiple instances](COORDINATION.md)
+[Deployment and rollback](deploy/README.md) · [Operations](docs/OPERATIONS.md) · [AI reviewers](docs/AGENTS-GUIDE.md) · [Incidents](docs/INTELLIGENCE.md) · [Policy simulation](docs/simulation.md) · [Multiple instances](docs/COORDINATION.md)
 
 For issues and pull requests, include the platform, version, sanitized configuration and expected behavior. Keep credentials and private traffic out of reports.
 
