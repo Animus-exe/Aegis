@@ -176,8 +176,7 @@ func (g *guard) verifyReading(w http.ResponseWriter, r *http.Request, route *Rou
 		return
 	}
 	now := g.now()
-	a := g.scraping.identify(r, route, client, now)
-	a.section = g.scraping.pauseSection(path)
+	a := g.scraping.identify(r, route, client, path, now)
 	form, status := g.scraping.answerReading(a, target, fields.Get("ticket"), fields.Get("answer"), now)
 	switch status {
 	case 200:

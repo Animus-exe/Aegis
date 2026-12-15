@@ -1,11 +1,13 @@
 {
   "mode": "enforce",
+  "noStoreAppSessions": true,
   "listenPort": 8787,
   "publicOrigin": "https://example.com",
   "upstreamOrigin": "http://127.0.0.1:8080",
   "trustedProxies": ["127.0.0.1"],
   "denyPrefixes": ["/.env", "/.git", "/.svn", "/.hg"],
   "clientIndicators": {
+    "artexAssessment": "block",
     "artexEnrich": "block",
     "normaWebFetch": "block"
   },
@@ -20,6 +22,12 @@
       "id": "site",
       "prefix": "/",
       "access": "public",
+      "accessProbing": {
+        "action": "throttle",
+        "distinctPaths": 24,
+        "windowSeconds": 90,
+        "cooldownSeconds": 15
+      },
       "methods": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
     }
   ]

@@ -31,6 +31,7 @@ type guard struct {
 	public, upstream *url.URL
 	transport        *http.Transport
 	limits           *limits
+	access           *accessTracker
 	scraping         *scrapeDetector
 	visitors         *visitorSigner
 	violations       *violationTracker
@@ -81,11 +82,11 @@ func newGuard(c *Config) (*guard, error) {
 	g := &guard{config: c, public: public, upstream: upstream, limits: newLimits(c),
 		ai: newAIMonitor(c.effectiveProvider(secrets), counts, secrets.key), dashboardDigest: secrets.dashboard,
 		now: time.Now, timeout: timeout, transport: transport, counters: counts,
-		scraping: newScrapeDetector(c), violations: newViolationTracker(c)}
+		access: newAccessTracker(c), scraping: newScrapeDetector(c), violations: newViolationTracker(c)}
 	if g.scraping != nil {
 		g.visitors = g.scraping.visitors
 	}
-	if c.AI != nil && c.AI.SessionCookie && g.visitors == nil {
+	if g.visitors == nil && (c.AI != nil && c.AI.SessionCookie || g.access.usesSessions() || g.limits.probeSessions.rows != nil) {
 		g.visitors = newVisitorSigner()
 	}
 	if c.Intelligence != nil {
@@ -166,8 +167,15 @@ func probeKey(client string, route *Route) string {
 	return client
 }
 
-func (g *guard) miss(client, path string, route *Route) {
-	g.signal(g.limits.recordMiss(probeKey(client, route), path, g.now()))
+func (g *guard) miss(a probeAttempt, path string) {
+	if a.address == "" {
+		return // A shadow retry would have stopped before reaching the origin.
+	}
+	address, session := g.limits.recordMisses(a, path, g.now())
+	g.signal(address)
+	if session != address {
+		g.signal(session)
+	}
 }
 
 // Record just the first failed check for a request. The route owns the
@@ -250,7 +258,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var token string
 	if private {
 		token = accessToken(r.Header)
-		if !c.authenticate(route, token, g.now()) {
+		if !c.authenticate(route, r.Method, token, g.now()) {
 			g.challenge(r.Header, client, route)
 			reject(401, "authentication_required")
 			return
@@ -265,34 +273,40 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if indicator == "observe" {
 		g.record("client_policy", false, tracked)
 	}
+	review := c.AI.covers(route)
+	reviewSession := review && (c.AI.SessionCookie || route.Scraping != nil && route.Scraping.VisitorCookie)
+	var visitor string
+	if reviewSession || route != nil && (route.AccessProbing.signed() || route.ProbeSessionDistinctPaths > 0) {
+		visitor = g.visitors.read(r.Header, g.now())
+	}
+	var probe probeAttempt
 	if !private {
 		// Even an isolated route must honor an existing site-wide cooldown.
-		now := g.now()
-		retry := g.limits.retryAfter(client, now)
-		if key := probeKey(client, route); key != client {
-			retry = max(retry, g.limits.retryAfter(key, now))
-		}
-		if retry > 0 {
+		probe = probeFor(client, visitor, route)
+		if retry := g.limits.probeRetry(client, probe, g.now()); retry > 0 {
 			if c.Mode == "enforce" {
 				g.refuse(w, 429, "probing_cooldown", retry, tracked)
 				return
 			}
 			g.record("probing_cooldown", false, tracked)
+			probe.address = ""
 		}
 		if c.Routes != nil && route == nil {
-			g.miss(client, path, nil)
+			g.miss(probe, path)
 			reject(404, "route_not_found")
 			return
 		}
 	}
+	access, ok := g.admitAccess(w, route, client, visitor)
+	if !ok {
+		return
+	}
 	var reviewKey string
-	if c.AI.covers(route) {
+	if review {
 		now := g.now()
 		reviewKey = g.ai.identity(route, client)
-		if c.AI.SessionCookie || route.Scraping != nil && route.Scraping.VisitorCookie {
-			if id := g.visitors.read(r.Header, now); id != "" {
-				reviewKey = g.ai.scopedIdentity(route, signedScope, id)
-			}
+		if reviewSession && visitor != "" {
+			reviewKey = g.ai.scopedIdentity(route, signedScope, visitor)
 		}
 		if g.ai.fullScope(reviewKey) {
 			if reason, retry := g.ai.admit(route, reviewKey, now); retry > 0 {
@@ -323,7 +337,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if route != nil && !verify && !slices.Contains(route.Methods, r.Method) {
 		if !private {
 			g.violation(client, route, "method")
-			g.miss(client, path, route)
+			g.miss(probe, path)
 			if evidence("method") {
 				return
 			}
@@ -336,7 +350,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if g.groupCooldown(w, client, route) {
 		return
 	}
-	read, ok := g.admitRead(w, r, route, client)
+	read, ok := g.admitRead(w, r, route, client, path)
 	if !ok {
 		return
 	}
@@ -363,7 +377,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			switch reason {
 			case "protected_path":
 				status = 403
-			case "route_capacity", "capacity":
+			case "route_capacity", "route_group_capacity", "capacity":
 				status = 503
 			}
 			g.refuse(w, status, reason, retry, limited)
@@ -443,19 +457,18 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// An upload may have outlived the credential that admitted it.
-	if private && !c.authenticate(route, token, g.now()) {
+	if private && !c.authenticate(route, req.Method, token, g.now()) {
 		reject(401, "authentication_required")
 		return
 	}
 	// A retry never skips the ordinary admission, credential, budget or
 	// contract checks. No upstream request or sleeping worker is needed.
 	if read.key != "" && (route.Scraping.BurstPause || route.Scraping.BurstChallenge) {
-		read.section = g.scraping.pauseSection(path)
 		if (!route.Scraping.hasChallenge() || g.scraping.challengesEnabled()) && g.pauseRead(w, req, route, read, path, target) {
 			return
 		}
 	}
-	g.forward(w, req, client, path, target, route, read, reviewKey)
+	g.forward(w, req, client, path, target, route, read, access, probe, reviewKey)
 }
 
 // ReverseProxy already removed hop-by-hop fields. Strip additional client
@@ -494,21 +507,34 @@ func (t originTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 var quietLog = log.New(io.Discard, "", 0)
 
-func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, target string, route *Route, read readAttempt, reviewKey string) {
+func preventResponseStorage(h http.Header) {
+	h.Set("Cache-Control", "private, no-store")
+	for _, key := range []string{"CDN-Cache-Control", "Cloudflare-CDN-Cache-Control", "Surrogate-Control", "X-Accel-Expires"} {
+		h.Del(key)
+	}
+}
+
+func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, target string, route *Route, read readAttempt, access accessAttempt, probe probeAttempt, reviewKey string) {
 	dst, err := url.ParseRequestURI(target)
 	if err != nil {
 		g.refuse(w, 400, "invalid_target", 0, nil)
 		return
 	}
 	dst.Scheme, dst.Host = g.upstream.Scheme, g.upstream.Host
+	var appSession bool
 	proxy := httputil.ReverseProxy{
 		ErrorLog: quietLog, Transport: originTransport{g.transport}, BufferPool: &g.buffers,
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			out := pr.Out
 			out.URL, out.Host, out.RequestURI = dst, dst.Host, ""
 			stripOverrides(out.Header)
-			if g.visitors != nil {
-				stripVisitorCookie(out.Header)
+			// Cookies issued before a configuration change may still arrive.
+			// Keep the reserved name private even with all trackers disabled.
+			stripVisitorCookie(out.Header)
+			// Check the headers the app actually receives. Aegis's own
+			// visitor cookie does not make an anonymous page personalized.
+			if g.config.NoStoreAppSessions {
+				appSession = len(out.Header.Values("Authorization")) > 0 || len(out.Header.Values("Cookie")) > 0
 			}
 			out.Header.Set("X-Forwarded-For", client)
 			out.Header.Set("X-Forwarded-Host", g.public.Host)
@@ -527,37 +553,61 @@ func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, ta
 				}
 			}
 			h := res.Header
-			if g.visitors != nil {
-				stripVisitorSetCookie(h)
-			}
+			stripVisitorSetCookie(h)
 			h.Del("X-Accel-Redirect")
 			if route != nil && route.Access == "private" {
-				h.Set("Cache-Control", "private, no-store")
-				for _, key := range []string{"CDN-Cache-Control", "Cloudflare-CDN-Cache-Control", "Surrogate-Control", "X-Accel-Expires"} {
-					h.Del(key)
-				}
-			} else if res.StatusCode == 404 || res.StatusCode == 405 {
-				g.miss(client, path, route)
+				preventResponseStorage(h)
+				return nil
+			}
+			if g.config.NoStoreAppSessions && (appSession || len(h.Values("Set-Cookie")) > 0 ||
+				res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
+				preventResponseStorage(h)
+			}
+			if res.StatusCode == 404 || res.StatusCode == 405 {
+				g.miss(probe, path)
 				g.ai.record(route, reviewKey, path, "miss", g.now())
 			} else if res.StatusCode == 401 || res.StatusCode == 403 {
+				if access.address != "" {
+					triggered, full := g.access.denied(access, route.AccessProbing, path, g.now())
+					if triggered {
+						g.signalRoute("access_probing", route)
+					}
+					if full {
+						g.signalRoute("access_probing_table_full", route)
+					}
+				}
 				g.ai.record(route, reviewKey, path, "denied", g.now())
 			} else {
-				// recordRead records the new visitor's boundary when it
-				// issues a reading cookie. Do not also credit the address.
+				if access.address != "" && access.session != "" && res.StatusCode >= 200 && res.StatusCode < 300 {
+					g.access.success(access, route.AccessProbing, g.now())
+				}
+				// Issue one visitor cookie shared by all enabled features.
+				// Credit a clean response to its new session. Aggregate reading
+				// evidence still belongs to the identity that sent the request.
+				successKey := reviewKey
 				readingCookie := read.issue && htmlPage(res)
-				if !readingCookie && reviewKey != "" && g.ai.cfg.SessionCookie && reviewKey[0] != signedScope && res.StatusCode >= 200 && res.StatusCode < 300 {
+				issueAccess := route != nil && route.AccessProbing.signed() && access.session == ""
+				issueProbe := probe.threshold > 0 && probe.session == ""
+				issueAI := reviewKey != "" && g.ai.cfg.SessionCookie && reviewKey[0] != signedScope
+				if (readingCookie || issueAI || issueAccess || issueProbe) && res.StatusCode >= 200 && res.StatusCode < 300 {
 					id := g.visitors.issue(h, g.now())
-					reviewKey = g.ai.scopedIdentity(route, signedScope, id)
-					if g.ai.cfg.Reassess {
+					if readingCookie {
+						read.issuedTo = g.scraping.historyKey(read.namespace(route), "visit:"+id)
+						g.signalRoute("scraping_cookie_issued", route)
+					}
+					if issueAI {
+						successKey = g.ai.scopedIdentity(route, signedScope, id)
+					}
+					if (reviewKey != "" || readingCookie && g.config.AI.covers(route)) && g.ai.cfg.Reassess {
 						g.ai.rememberBoundary(g.ai.boundaryIdentity(id, true), route, g.now())
 					}
-				} else if !readingCookie && reviewKey != "" && g.ai.cfg.Reassess && res.StatusCode >= 200 && res.StatusCode < 400 {
+				} else if reviewKey != "" && g.ai.cfg.Reassess && res.StatusCode >= 200 && res.StatusCode < 400 {
 					g.ai.rememberBoundary(g.boundaryKey(r.Header, client), route, g.now())
 				}
-				if kind, profile := g.recordRead(read, route, path, target, res); kind != "" {
+				if kind, profile := g.recordRead(read, route, path, target, res); kind != "" && reviewKey != "" && g.ai.reviewsReading(kind, profile) {
 					g.ai.record(route, reviewKey, path, kind, g.now(), profile)
-				} else if reviewKey != "" && res.StatusCode >= 200 && res.StatusCode < 400 {
-					g.ai.record(route, reviewKey, path, "success", g.now())
+				} else if successKey != "" && res.StatusCode >= 200 && res.StatusCode < 400 {
+					g.ai.record(route, successKey, path, "success", g.now())
 				}
 			}
 			return nil

@@ -29,7 +29,7 @@ A successful provider preflight, a cached answer or an incident review alone can
 
 The generated profile enables a signed, 15-minute `__Host-aegis-visit` cookie. On an eligible public response, issuance disables shared caching. The proxy strips its own cookie before forwarding. The cookie grants no privileges. A valid returning session can be paced on the same route even when a later request is valid. With `allowAddressEnforcement` off, a visitor without that cookie gets an AI retry response only on an existing violation. Local IP, probe and capacity rules apply independently.
 
-Use `ai.routeIds` to restrict public traffic review to named public routes. Private-access reviews remain advisory. The `--app-auth` profile observes bulk page collection on its broad root route. A custom policy preserves its explicit route controls. For a dedicated reading route, see [reading limits](#reading-limits).
+Use `ai.routeIds` to restrict public traffic review to named public routes. Private-access reviews remain advisory. Aegis 0.21.0 enables local [reading limits](#reading-limits) by directory for new `--app-auth` profiles. A custom policy preserves its explicit route controls. For a dedicated reading route, see [reading limits](#reading-limits).
 
 ## Tune a route policy
 
@@ -42,13 +42,66 @@ Start with the [catalog policy](policy.example.json) and replace its routes with
 | `contract.jsonFields` | Require a flat JSON object for POST, PUT and PATCH. Omitting this list disallows bodies on contracted routes. |
 | `clientRate`, `siteRate` | Default per-IP and site-wide buckets start at 90 and 400 requests and refill at 15 and 100 per second respectively. The wizard adjusts the client rate by preset. |
 | `budgetGroup` | Public routes with the same group ID share its per-client and aggregate limits. Each request spends the route's `cost` in applicable route and group budgets, and one token in each site-wide budget. |
-| `maxConcurrent` | Limits in-flight requests. The default site ceiling is 32. A public route can specify a lower ceiling. |
+| `maxConcurrent` | Limits in-flight requests. The default site ceiling is 32. A public route or budget group can specify a lower ceiling. |
+
+**Shared work limits.** A `budgetGroups` entry can include `"maxConcurrent": 4` alongside its rate settings. All public routes in that group share four slots per process. Each request occupies one slot through upload and response, regardless of its token cost. Choose an integer from 1 through 1024. Leave this field out to keep only site and individual route ceilings. Set a group cap below the site ceiling if other routes need room.
+
+In enforce mode a full group returns HTTP 503 with `route_group_capacity` and `Retry-After: 1` before charging rate budgets. A full individual route takes precedence. Observe mode counts would-be refusals while the site ceiling stays in force. The group decision appears in global and per-route metrics. A shared capacity alert alone cannot trigger a penalty on a particular visitor.
 
 The server starter throttles repeated attempts to reach distinct missing paths. The default window and cooldown are both 30 seconds with a threshold of 16 paths. Use `probing.action` set to `observe` to measure this signal first. With `probeScope` set to `route`, a public route tracks its own misses separately while still respecting site-wide cooldowns.
 
-The embedded server starter blocks two User-Agent product markers under `clientIndicators`. The autonomous profile blocks `artexEnrich` and observes `normaWebFetch`. The `normaWebFetch` marker belongs to a shared SDK. If you expect those clients, set it to `observe`. A header alone cannot identify a visitor.
+**Signed visitors on shared networks.** New autonomous `--app-auth` profiles also set `"probeSessionDistinctPaths": 8` on the public root. A single reader can reach that limit before the shared address reaches 16. The default server starter, existing configurations and imported policies leave it off unless the field is present.
+
+* On a public HTTPS prefix, choose a value from 2 through `probing.distinctPaths`. Each distinct path with a public 404 or 405 counts for the address and, with a valid returning cookie, that visitor on the matched route. Query changes count once. A visitor history follows the cookie across addresses. An address cooldown still affects all readers in its scope.
+* The visitor uses the same action, window and cooldown as `probing`. A local HTTP 429 carries the longest remaining delay in `Retry-After`. The address and visitor tables have separate `maxTrackedClients` capacities. Check `signals.probing_table_full` for missing history and `rejected.probing_cooldown` for refusals. Local method refusals count. Private authorization is independent.
+* Enabling this feature can issue the signed 15-minute `__Host-aegis-visit` cookie on successful public responses, even in observation mode. Issuance disables shared caching. Reserve that cookie name for Aegis. The proxy removes it in both directions even after tracking is disabled. The cookie grants no permissions.
+
+Aegis recognizes the leading User-Agent products `ARTEX-Assessment` and `artex-enrich` with a valid HTTP version token, plus the shared product `norma/0.4`. Each `clientIndicators` action accepts `block`, `observe` or `off`. A match affects only the current request. It cannot verify the client or grant access. Review any authorized assessment schedule before enabling a block.
+
+| Setting | Omitted field | New autonomous or Balanced | New server starter or Strong | Cautious |
+| --- | --- | --- | --- | --- |
+| `artexAssessment` | observe | block | block | observe |
+| `artexEnrich` | block | block | block | observe |
+| `normaWebFetch` | observe | observe | block | observe |
+
+A blocked request returns HTTP 403 with `client_policy` in enforcement mode. Private credential checks take precedence. The dashboard and counters use fixed event codes such as `artex_assessment` and omit the raw header.
+
+### Limit repeated access denials
+
+Aegis can limit automated requests that reach real application routes without visiting a honeypot or identifying themselves. Enable `accessProbing` on a public prefix where the application checks permissions. Aegis counts **distinct paths** for which the application returned 401 or 403. Repeated attempts on a single login path count once, even with different queries. Missing pages, proxy refusals and private routes stay separate.
+
+For an existing configuration, add this field to the relevant route object. Start with observation to measure the impact of expired logins and shared networks.
+
+```json
+{
+  "accessProbing": {
+    "action": "observe",
+    "distinctPaths": 24,
+    "sessionDistinctPaths": 12,
+    "preserveCleanSessions": true,
+    "windowSeconds": 90,
+    "cooldownSeconds": 15
+  }
+}
+```
+
+* Each route counts denials per IP in a sliding window. Setting `sessionDistinctPaths` also counts each signed session separately. Every denial still contributes to the IP limit. Both limits apply independently of AI availability. This follows [OWASP guidance on layered rate limits](https://cheatsheetseries.owasp.org/cheatsheets/Bot_Management_and_Anti-Automation_Cheat_Sheet.html#rate-limiting-and-quotas).
+* The optional session setting requires HTTPS. Even in observation mode it enables the same 15-minute visitor cookie as AI review, issued on successful 2xx responses. Issuance sets `Cache-Control: private, no-store`. Omit the setting for IP-only tracking. Other features can still issue cookies.
+* Optional `preserveCleanSessions` requires `sessionDistinctPaths`. During an IP cooldown a session may continue only if Aegis has seen the signed cookie return with a successful 2xx response on that route and IP within the window, before the cooldown. A denial revokes this exception. A new cookie alone is insufficient. The exception never lifts a session cooldown or changes authentication. Missing or expired history leaves the IP limit in force.
+* Check `routeLimits.<id>.signals.access_probing` and `observed.access_cooldown`. Change `action` to `throttle` with global `mode` set to `enforce` to apply the limit. The response that reaches the threshold passes through unchanged. Further requests in that scope receive HTTP 429 with `Retry-After`. Retries do not extend the delay. Check `rejected.access_cooldown` for actual refusals.
+* A cooldown affects **all methods on the matching route**, including otherwise valid requests. A root prefix can cover an entire site. Use narrower routes if users need to refresh their credentials during a cooldown. These controls cannot identify a specific tool or stop ordinary-looking successful requests. Keep authorization in the application.
+
+New `--init` and Balanced root routes throttle at 24 paths per IP in 90 seconds for 15 seconds. Strong uses 12 paths per IP. Cautious observes at 24. The autonomous `--app-auth` profile also sets the session threshold to 12 with the IP threshold at 24 and enables `preserveCleanSessions`. Other profiles leave it off. The autonomous `--observe` option applies to AI decisions only. Existing routes and supplied route policies without `accessProbing` keep this feature off.
+
+An empty policy object defaults to observation with the same IP threshold and timing as Balanced. Valid ranges are 2–64 distinct paths, 2 through the IP threshold for sessions, 1–3600 seconds for the window and 1–600 seconds for the cooldown. Each in-memory table holds up to `maxTrackedClients` route and identity pairs. Entries store process-keyed digests and times. A full denial table skips new entries and reports `signals.access_probing_table_full`. A separate full continuity table can leave new sessions without the exception. Existing restrictions continue.
+
+For coordinated installations, back up incident history and upgrade all readers and writers before enabling the rule. Older builds reject the new configuration field and incident codes. Keep the previous configuration and history together for rollback.
 
 ## Reading limits
+
+A new autonomous `--app-auth` policy sets `scraping.action` to `throttle`, uses signed visitors and sets `scraping.scope` to `section`. Very regular bursts can prompt a two-second retry after 25 distinct HTML reads. Continued collection can trigger pacing, then a 15-second short cooldown or a 30-second sustained cooldown. The pause ends after at most 12 seconds. Visitors without cookie storage share an IP history. Set the route's `scraping.action` to `observe` to measure impact without refusing reads. The CLI `--observe` option controls AI actions only.
+
+The default `scope` is `route`. On a public prefix, `section` separates histories by normalized parent directory. For example, a reading pause under `/books/` leaves `/assets/main.css` outside that pause. All GETs in the affected directory can still be delayed, including API calls and assets. Each active directory uses a separate slot per reader in the bounded history tables. Check `signals.scraping_table_full` and use dedicated routes for sensitive or expensive operations. Site and route budgets apply across directories.
 
 To monitor public articles such as `/articles/first-post`, add this entry to `routes` only if the whole prefix is meant for public reading. The contract **rejects** requests outside the single-slug format, including query parameters, in enforce mode. Observation here applies only to reading patterns.
 
@@ -65,7 +118,7 @@ To monitor public articles such as `/articles/first-post`, add this entry to `ro
 
 Aegis counts distinct pages from successful HTML or XHTML GETs with status 200. Rapid tab restores and many readers sharing one IP can resemble automated collection. In the aggregate JSON emitted every 30 seconds, check `routeLimits.articles.signals` for `scraping_like` and `scraping_sustained`. The `observed` counters show which limits would have applied.
 
-* To pace reads before a cooldown, change `scraping.action` to `throttle` with global `mode` set to `enforce`. A cooldown can affect every GET on the matching route. Keep assets and APIs on separate routes. Clients receiving HTTP 429 should respect `Retry-After`.
+* To pace reads before a cooldown, change `scraping.action` to `throttle` with global `mode` set to `enforce`. A cooldown can affect every GET in the selected scope. Keep assets and APIs on separate routes. Clients receiving HTTP 429 should respect `Retry-After`.
 * On HTTPS, `scraping.visitorCookie` can separate readers who return a signed cookie. Others still share an IP history. Even during observation, issuance sets a 15-minute `__Host-aegis-visit` cookie and marks the response `private, no-store`. Aegis strips that cookie before forwarding. It grants no access.
 * For optional anonymous verification, select `strong` in `--setup` and supply a dedicated GET/HEAD prefix when prompted. This prompt appears only for the all-public starter. With a custom policy, use a route like the one above with `scraping.burstChallenge` enabled. Forms require Strong, enforcement, reading throttling and the separate `anonymousChallenges` switch. The switch defaults to off. A completed form shows interaction only.
 
@@ -172,11 +225,42 @@ sudo -u aegis /opt/aegis/aegis --check-server /etc/aegis/config.json &&
 
 The offline check validates configuration and local credentials. Check repository access, history sync and traffic health separately. A restart resets active sessions, in-memory limits, AI restrictions and call counters. Preserve the last working binary and matching configuration for rollback.
 
+## Protect application sessions from caching
+
+New configurations generated by Aegis 0.21.0 enable `"noStoreAppSessions": true`. On public routes, Aegis sets `Cache-Control: private, no-store` when it forwards an application cookie or `Authorization`, when the app sets a cookie, or when the app responds with 401 or 403. It removes `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Surrogate-Control` and `X-Accel-Expires` on these responses. Aegis still passes the app's cookies, authentication challenges and status codes through.
+
+Add this top-level setting to an existing server configuration to opt in. Omitting it or setting it to `false` preserves previous public-route behavior. Private routes and newly issued Aegis visitor cookies always receive storage protection. A returning Aegis visitor cookie alone leaves normal public caching in place.
+
+Any application cookie counts, including analytics or preference cookies. Check cache hit rates and origin load on cookie-heavy sites. Keep per-user authorization in the app, mark personalized responses appropriately there and purge old entries when changing cache policy. This setting only affects responses that travel through Aegis.
+
+## Limit a gateway credential by HTTP method
+
+The optional `methods` array on a credential limits it across every private route naming that credential. The route and credential must both allow the request method. Omit the field to retain the route's full method list.
+
+For example, configure an exact private route in the full configuration.
+
+```json
+{
+  "id": "notes",
+  "prefix": "/notes",
+  "match": "exact",
+  "access": "private",
+  "methods": ["GET", "POST"],
+  "credentialIds": ["notes-reader", "notes-editor"]
+}
+```
+
+Issue a separate credential for each ID. In the top-level `credentials` array add `"methods":["GET"]` to the reader's credential record and `"methods":["GET","POST"]` to the editor's record. Preserve their separate token digests and expiry times. Limit each credential to the routes that need it. An explicit list must contain unique supported uppercase methods. List `HEAD` separately if needed. Empty lists and null values fail validation.
+
+The gateway must select a credential according to the caller's verified permissions. Method limits constrain the HTTP verb received by Aegis. Keep per-user authorization in the application, make reads free of side effects and ensure the app interprets the method consistently with the proxy. A grant outside its scope gets the usual `401 authentication_required` before body processing, even in observation mode. The route can still return `405` when the credential permits a method that the route excludes.
+
+Before rollout, [simulate](simulation.md) allowed reads and updates for each role. Verify that unexpected writes never reach the app and that approved changes still commit. The CLI issues credentials without method limits. When rotating a credential, copy its method restrictions to the replacement **before** granting it access.
+
 ## Rotate a gateway token
 
 Run `./aegis --credential gateway-next 7` on a trusted machine with protected output. The command prints a **secret** `token` and a `credential` object with an ID, SHA-256 digest and UTC expiry. Store the token in your gateway's secret manager. Add only the `credential` object to the deployed configuration's `credentials` array. The lifetime argument accepts 1 to 365 days.
 
-1. Add the new ID alongside the old ID in `credentialIds` on the intended private routes.
+1. Preserve any [method limits](#limit-a-gateway-credential-by-http-method) on the new credential. Add the new ID alongside the old ID in `credentialIds` on the intended private routes.
 2. Validate the configuration, restart the service and verify access using the new token.
 3. Switch clients, remove the old ID and credential, then validate and restart again.
 

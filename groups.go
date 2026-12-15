@@ -11,12 +11,14 @@ type BudgetGroup struct {
 	ID            string           `json:"id"`
 	ClientRate    *Rate            `json:"clientRate,omitempty"`
 	AggregateRate *Rate            `json:"aggregateRate,omitempty"`
+	MaxConcurrent int              `json:"maxConcurrent,omitempty"`
 	Violations    *ViolationPolicy `json:"violations,omitempty"`
 }
 
 func (g *BudgetGroup) UnmarshalJSON(data []byte) error {
 	*g = BudgetGroup{}
-	if _, err := decodeObject(data, g); err != nil {
+	fields, err := decodeObject(data, g)
+	if err != nil {
 		return err
 	}
 	if !validID(g.ID) {
@@ -24,6 +26,9 @@ func (g *BudgetGroup) UnmarshalJSON(data []byte) error {
 	}
 	if g.ClientRate == nil && g.AggregateRate == nil {
 		return errors.New("budget group requires clientRate or aggregateRate")
+	}
+	if fields["maxConcurrent"] && (g.MaxConcurrent < 1 || g.MaxConcurrent > 1024) {
+		return errors.New("budget group maxConcurrent must be 1 to 1024")
 	}
 	return nil
 }

@@ -2,15 +2,17 @@
 
 <p align="center">
   <strong><a href="#install">Install</a></strong> &nbsp;·&nbsp;
+  <a href="#https-and-access-control">HTTPS</a> &nbsp;·&nbsp;
   <a href="#connect-your-ai-provider">Connect AI</a> &nbsp;·&nbsp;
   <a href="#dashboard">Dashboard</a> &nbsp;·&nbsp;
   <a href="#how-protection-works">How it works</a> &nbsp;·&nbsp;
   <a href="#site-checks">Site checks</a> &nbsp;·&nbsp;
-  <a href="#benchmarks">Benchmarks</a> &nbsp;·&nbsp;
-  <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.20.0">Downloads ↗</a>
+  <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.21.0">Downloads ↗</a>
 </p>
 
-**Aegis runs between Nginx and your app as a single Go binary.** It checks each request locally and reviews suspicious patterns with AI in the background. It can slow one session while other visitors on the same IP keep browsing.
+**Aegis is a reverse proxy for websites and APIs.** It runs as a single Go binary between Nginx and your application. Local rules check access, limit repeated requests and cap the work your app accepts. Optional AI reviews run in the background.
+
+**New in [0.21.0](https://github.com/Animus-exe/Aegis/releases/tag/v0.21.0)** · [HTTP/3 support for Nginx](deploy/README.md#http3-listeners) · [Private-only services](deploy/README.md#optional-private-only-startup-check) · [Read-only credentials](OPERATIONS.md#limit-a-gateway-credential-by-http-method) · [Upgrade guide](deploy/README.md#upgrade-to-0210)
 
 [![Aegis dashboard showing live request volume, active restrictions, security warnings and AI call usage](docs/images/overview.png)](docs/images/overview.png)
 
@@ -27,8 +29,8 @@ Use a fresh host with systemd, sudo, Bash and an existing Nginx HTTPS site. Your
 Run as a regular user from a private directory. The first check verifies the [installer](install.sh). The installer then detects your CPU and verifies the matching Linux package.
 
 ```sh
-url=https://github.com/Animus-exe/Aegis/releases/download/v0.20.0
-sha=3cb7a8f8ae50f05d4610a42424dc4d79147e40aa1856a82247d7eac3fcb7d7e6
+url=https://github.com/Animus-exe/Aegis/releases/download/v0.21.0
+sha=a641c9d9b7bb7892ca7ce2c72ac01fde353227634dda7bdf70636089a952c0ec
 curl -fsSL "$url/install.sh" -o aegis-install.sh &&
 echo "$sha  aegis-install.sh" | sha256sum -c - &&
 bash aegis-install.sh
@@ -45,14 +47,14 @@ To inspect the generated configuration before installation, run `bash aegis-inst
 
 | Linux package | Download |
 | --- | --- |
-| Intel or AMD · x86-64 | [aegis-0.20.0-linux-amd64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.20.0/aegis-0.20.0-linux-amd64.tar.gz) |
-| ARM · 64-bit | [aegis-0.20.0-linux-arm64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.20.0/aegis-0.20.0-linux-arm64.tar.gz) |
-| SHA-256 checksums | [SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/download/v0.20.0/SHA256SUMS) |
+| Intel or AMD · x86-64 | [aegis-0.21.0-linux-amd64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.21.0/aegis-0.21.0-linux-amd64.tar.gz) |
+| ARM · 64-bit | [aegis-0.21.0-linux-arm64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.21.0/aegis-0.21.0-linux-arm64.tar.gz) |
+| SHA-256 checksums | [SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/download/v0.21.0/SHA256SUMS) |
 
 With Git and Go 1.26.12 or later, build the same release locally and run the guided setup.
 
 ```sh
-git clone --depth 1 --branch v0.20.0 https://github.com/Animus-exe/Aegis.git
+git clone --depth 1 --branch v0.21.0 https://github.com/Animus-exe/Aegis.git
 cd Aegis && bash install.sh --from-source
 ```
 
@@ -84,17 +86,26 @@ curl -i http://127.0.0.1:8787/ \
   -H 'X-Forwarded-For: 192.0.2.10'
 ```
 
-Back up your HTTPS virtual host. Preserve its access controls and replace its application `location /` block with this line inside `server`.
+### HTTPS and access control
 
-```nginx
-include /opt/aegis/deploy/nginx-location.conf;
-```
+Nginx terminates TLS and forwards requests to Aegis over loopback. Back up the virtual host and preserve its existing access controls. Replace the application’s `location /` block inside the HTTPS `server` block with **one** include.
+
+| Protocols on this host | Include |
+| --- | --- |
+| HTTP/1.1 and HTTP/2 | `include /opt/aegis/deploy/nginx-location.conf;` |
+| HTTP/3, including hosts that also serve HTTP/1.1 and HTTP/2 | `include /opt/aegis/deploy/nginx-location-http3.conf;` |
+
+The [HTTP/3 location](deploy/README.md#http3-listeners) requires an existing QUIC listener. Keep the origin private and route every protected hostname and path through Aegis. If you use a CDN or load balancer, [configure trusted client addresses](deploy/README.md) before cutover.
 
 ```sh
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-[Verify login, redirects and API access](deploy/README.md#verify-the-cutover). Keep the origin private. If you use a CDN or load balancer, [configure trusted client addresses](deploy/README.md) before cutover.
+[Verify login, redirects and API access](deploy/README.md#verify-the-cutover) on each enabled protocol.
+
+**Private services.** Use [`--private-only`](deploy/README.md#optional-private-only-startup-check) during validation and startup to reject a missing route list or any public route. [Limit each credential by HTTP method](OPERATIONS.md#limit-a-gateway-credential-by-http-method) so readers and editors can share a route with different permissions. Aegis checks the credential and route regardless of the client’s name.
+
+**Public and mixed sites.** Keep the standard startup command. Your app remains responsible for user permissions on public routes. Use [explicit route policies](deploy/README.md#strict-route-policy) to require a gateway credential on selected paths.
 
 ## Dashboard
 
@@ -131,6 +142,16 @@ Expand a decision to compare the model’s recommendation with the local evidenc
 
 [Traffic review settings](AGENTS-GUIDE.md#start-with-automatic-protection) · [Local access policies](OPERATIONS.md#tune-a-route-policy) · [Monitor or pause AI limits](OPERATIONS.md#verify-autonomous-protection)
 
+### Local protection
+
+New autonomous `--app-auth` configurations apply these controls even when no AI provider is connected.
+
+- **Access denials.** [Limit repeated 401 and 403 responses](OPERATIONS.md#limit-repeated-access-denials) across distinct paths. Separate session and address limits help account for visitors on shared networks.
+- **Missing pages and bulk reads.** [Track missing paths per visitor](OPERATIONS.md#tune-a-route-policy) and [pace repeated HTML reads by directory](OPERATIONS.md#reading-limits). The installer’s `observe` choice applies only to AI actions.
+- **Session privacy.** [Prevent caching of personalized responses](OPERATIONS.md#protect-application-sessions-from-caching) when Aegis sees application cookies, authorization headers or access denials.
+
+You can also [cap concurrent work across a group of routes](OPERATIONS.md#tune-a-route-policy). Product labels are optional signals. Aegis can recognize self-reported ARTEX traffic, but a label cannot authenticate a client.
+
 <details>
 <summary><strong>Session scope, call budgets and deployment limits</strong></summary>
 
@@ -148,40 +169,13 @@ Expand a decision to compare the model’s recommendation with the local evidenc
 
 Enable repository checks to inspect a read-only copy of the code you deploy. Aegis can also import existing SARIF reports from source and server scanners. The optional AI reviewer suggests what to investigate first. Your team verifies and applies fixes.
 
-<a href="docs/images/site-findings.svg">
-  <picture>
-    <source media="(max-width: 640px)" srcset="docs/images/site-findings-mobile.svg">
-    <img width="100%" src="docs/images/site-findings.svg" alt="A sample site check found three local configuration and dependency issues and imported two scanner findings via SARIF. The model received only counts by category and severity. A controlled reply prioritized the database. Removing the published port from the sample Compose file reduced the count from five to four. The live deployment still needs verification.">
-  </picture>
-</a>
-
 [Enable repository checks and SARIF imports](OPERATIONS.md#repository-checks) · [Configure the repository reviewer](AGENTS-GUIDE.md#configure-the-roles)
-
-## Benchmarks
-
-### Request throughput
-
-<a href="docs/images/throughput.svg">
-  <picture>
-    <source media="(max-width: 640px)" srcset="docs/images/throughput-mobile.svg">
-    <img width="100%" src="docs/images/throughput.svg" alt="Loopback medians in requests per second across five runs. Autonomous profile 42,373, local rules with history 41,649, local rules alone 42,378. The ranges overlap. All 514,741 timed autonomous reads succeeded with zero provider calls. Model latency, TLS and Nginx are excluded.">
-  </picture>
-</a>
-
-### Enforcement and recovery
-
-<a href="docs/images/verification.svg">
-  <picture>
-    <source media="(max-width: 640px)" srcset="docs/images/verification-mobile.svg">
-    <img width="100%" src="docs/images/verification.svg" alt="A paced session received HTTP 429 without reaching the application. A separate session at the same IP received 200. Retrying after two seconds succeeded. An untrusted certificate prevented provider HTTP calls, all three login runs passed and 38 of 38 decisions matched across 28 offline replay schedules. Local HTTPS fixtures passed traffic, incident and repository checks for OpenAI, Claude and DeepSeek.">
-  </picture>
-</a>
 
 ## Guides
 
 [Deployment and rollback](deploy/README.md) · [Operations](OPERATIONS.md) · [AI reviewers](AGENTS-GUIDE.md) · [Incidents](INTELLIGENCE.md) · [Policy simulation](simulation.md) · [Multiple instances](COORDINATION.md)
 
-For issues and pull requests, include the platform, version, sanitized configuration and expected behavior. Keep credentials and private traffic out of reports. Tests and benchmarks are maintained separately.
+For issues and pull requests, include the platform, version, sanitized configuration and expected behavior. Keep credentials and private traffic out of reports.
 
 ---
 

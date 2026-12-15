@@ -8,6 +8,10 @@
   const stamp = iso => new Date(iso).toLocaleString();
   const total = counts => Object.values(counts || {}).reduce((a, b) => a + b, 0);
   const signalLabels = {
+    access_probing: "Local · Access denied across multiple paths",
+    artex_assessment: "Local · ARTEX assessment label",
+    access_cooldown: "Local · Access denial cooldown",
+    access_probing_table_full: "Local · Access denial tracking at capacity",
     database_exposure: "Local · Public database-backed request blocked",
     sustained_pressure: "Local · Sustained traffic pressure",
     shared_rate_pressure: "Local · Repeated shared rate limits",
@@ -559,7 +563,8 @@
     invalid_target: "Invalid request target", invalid_host: "Unexpected request host",
     probing_cooldown: "Probe cooldown applied", reconnaissance_like: "Repeated probing detected",
     client_rate: "Client rate limit", site_rate: "Site rate limit", capacity: "Site capacity limit",
-    route_capacity: "Route capacity limit", route_client_rate: "Route client rate limit",
+    route_capacity: "Route capacity limit", route_group_capacity: "Shared route group capacity limit",
+    route_client_rate: "Route client rate limit",
     route_sustained_rate: "Sustained route rate limit", route_aggregate_rate: "Shared route rate limit",
     route_group_client_rate: "Route group client rate limit", route_group_aggregate_rate: "Shared route group rate limit",
     route_group_cooldown: "Shared budget cooldown", mixed_violations: "Mixed input violations",
@@ -580,6 +585,8 @@
   };
   const eventTitle = code => eventLabels[code] || readable(code);
   const eventNotes = {
+    access_probing: "The application returned 401 or 403 on several distinct paths on one route. Check for expired sessions and shared addresses before tightening the limit.",
+    artex_assessment: "The client identified itself as an ARTEX assessment. Anyone can send this label. Check your authorized testing schedule before changing the policy.",
     database_exposure: "Aegis blocked a public request to a database-backed HTTP route before it reached the site. Set access to private and require credentials for restricted data. Set allowPublicData to true only for data intended for public access.",
     sustained_pressure: "Requests repeatedly reached rate or capacity limits. Excess demand or a denial-of-service attempt could cause this pattern. Check site availability and origin load.",
     scraping_pause: "A short burst of distinct pages triggered a request to retry after two seconds. A reader restoring tabs can trigger the same check.",
@@ -753,7 +760,7 @@
     if (m.upstreamFailures) add("medium", "Origin failures recorded",
       number(m.upstreamFailures) + " upstream failures since startup. Check application health and correlate with recent protection events.", "protection-log", "Inspect protection log");
     const recentSignals = (data.protectionEvents?.entries || []).filter(e =>
-      ["reconnaissance_like", "mixed_violations"].includes(e.code) &&
+      ["reconnaissance_like", "access_probing", "mixed_violations"].includes(e.code) &&
       Date.parse(e.at) >= Date.parse(data.now) - 15 * 60000);
     if (recentSignals.length) add("medium", "Recent probing or input violations",
       number(recentSignals.length) + " detection signals in the retained 15-minute window. Correlate the rule evidence with nearby events and traffic before changing policy.",

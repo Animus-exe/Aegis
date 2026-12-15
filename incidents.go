@@ -133,7 +133,7 @@ func (i *incident) add(t incidentTrace) {
 		e.Recoveries += t.Count
 	case "request_anomaly", "refusal_anomaly":
 		e.BaselineAlerts += t.Count
-	case "capacity", "route_capacity", "sustained_pressure", "site_rate", "client_rate", "route_client_rate", "route_sustained_rate", "route_aggregate_rate", "route_group_client_rate", "route_group_aggregate_rate":
+	case "capacity", "route_capacity", "route_group_capacity", "sustained_pressure", "site_rate", "client_rate", "route_client_rate", "route_sustained_rate", "route_aggregate_rate", "route_group_client_rate", "route_group_aggregate_rate":
 		e.Pressure += t.Count
 	case "scraping_like", "scraping_sustained", "scraping_pause", "scraping_cooldown", "scraping_pacing", "scraping_challenge", "scraping_challenge_invalid":
 		e.Collection += t.Count

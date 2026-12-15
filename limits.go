@@ -88,8 +88,17 @@ func (b budgetCharge) check(key string, now time.Time) (remaining float64, retry
 	return tokens - b.cost, 0
 }
 
+// Rate limits control how often requests start. Group capacity bounds work
+// in flight across member routes, even if a request outlives several refills.
+type groupLimits struct {
+	budgets []*budget
+	active  int
+	max     int
+}
+
 type routeLimits struct {
 	budgets []budgetCharge
+	group   *groupLimits
 	active  int
 	max     int
 	release func()
@@ -105,6 +114,25 @@ type probeWindow struct {
 	blockedUntil time.Time
 }
 
+// Identities are fixed at admission. Signed visitors still contribute to the
+// ordinary address history. Their own history is scoped to one public route.
+type probeAttempt struct {
+	address, session string
+	threshold        int
+}
+
+func probeFor(client, visitor string, route *Route) probeAttempt {
+	a := probeAttempt{address: probeKey(client, route)}
+	if route != nil && route.ProbeSessionDistinctPaths > 0 {
+		a.threshold = route.ProbeSessionDistinctPaths
+		if visitor != "" {
+			key := sha256.Sum256([]byte(route.ID + "\x00" + visitor))
+			a.session = string(key[:])
+		}
+	}
+	return a
+}
+
 type limits struct {
 	mu      sync.Mutex
 	last    time.Time
@@ -114,10 +142,11 @@ type limits struct {
 	site    *routeLimits
 	routes  map[string]*routeLimits
 
-	probeMu   sync.Mutex
-	probeLast time.Time
-	policy    ProbePolicy
-	probes    clientTable[probeWindow]
+	probeMu       sync.Mutex
+	probeLast     time.Time
+	policy        ProbePolicy
+	probes        clientTable[probeWindow]
+	probeSessions clientTable[probeWindow]
 }
 
 func newLimits(c *Config) *limits {
@@ -142,6 +171,9 @@ func newLimits(c *Config) *limits {
 			l.mu.Lock()
 			l.active--
 			state.active--
+			if state.group != nil {
+				state.group.active--
+			}
 			l.mu.Unlock()
 		}
 		return state
@@ -149,16 +181,21 @@ func newLimits(c *Config) *limits {
 	l.site = newState(0)
 	l.site.addBudget(newBudget(c.ClientRate, "client_rate", false), 1)
 	l.site.addBudget(newBudget(c.SiteRate, "site_rate", true), 1)
-	groups := make(map[string][]*budget, len(c.BudgetGroups))
+	groups := make(map[string]*groupLimits, len(c.BudgetGroups))
 	for _, g := range c.BudgetGroups {
+		group := &groupLimits{max: g.MaxConcurrent}
 		if g.ClientRate != nil {
-			groups[g.ID] = append(groups[g.ID], newBudget(*g.ClientRate, "route_group_client_rate", false))
+			group.budgets = append(group.budgets, newBudget(*g.ClientRate, "route_group_client_rate", false))
 		}
 		if g.AggregateRate != nil {
-			groups[g.ID] = append(groups[g.ID], newBudget(*g.AggregateRate, "route_group_aggregate_rate", true))
+			group.budgets = append(group.budgets, newBudget(*g.AggregateRate, "route_group_aggregate_rate", true))
 		}
+		groups[g.ID] = group
 	}
 	for _, r := range c.Routes {
+		if r.ProbeSessionDistinctPaths > 0 && l.probeSessions.rows == nil {
+			l.probeSessions = newClientTable[probeWindow](c.MaxTrackedClients)
+		}
 		state := newState(r.MaxConcurrent)
 		if r.ClientRate != nil {
 			state.addBudget(newBudget(*r.ClientRate, "route_client_rate", false), r.Cost)
@@ -169,8 +206,13 @@ func newLimits(c *Config) *limits {
 		if r.AggregateRate != nil {
 			state.addBudget(newBudget(*r.AggregateRate, "route_aggregate_rate", true), r.Cost)
 		}
-		for _, b := range groups[r.BudgetGroup] {
-			state.addBudget(b, r.Cost)
+		if group := groups[r.BudgetGroup]; group != nil {
+			for _, b := range group.budgets {
+				state.addBudget(b, r.Cost)
+			}
+			if group.max > 0 {
+				state.group = group
+			}
 		}
 		state.budgets = append(state.budgets, l.site.budgets...)
 		l.routes[r.ID] = state
@@ -227,6 +269,8 @@ func (l *limits) acquire(client string, route *Route, now time.Time, denied bool
 		reason = "protected_path"
 	case state.max > 0 && state.active >= state.max:
 		reason, retryAfter = "route_capacity", 1
+	case state.group != nil && state.group.active >= state.group.max:
+		reason, retryAfter = "route_group_capacity", 1
 	default:
 		reason, retryAfter = l.charge(state, client, now)
 	}
@@ -238,23 +282,36 @@ func (l *limits) acquire(client string, route *Route, now time.Time, denied bool
 	}
 	l.active++
 	state.active++
+	if state.group != nil {
+		state.group.active++
+	}
 	return state.release, reason, retryAfter
 }
 
-// Called only for public 404/405 outcomes. Retain just digests of distinct
-// paths until the first signal, then keep the deadlines alone.
-func (l *limits) recordMiss(client, path string, now time.Time) string {
+// Update both histories under one lock. A full visitor table must never
+// consume an address slot or prevent a real miss counting at that address.
+func (l *limits) recordMisses(a probeAttempt, path string, now time.Time) (address, session string) {
 	path, _, _ = strings.Cut(path, "?")
 	digest := sha256.Sum256([]byte(path))
 	l.probeMu.Lock()
 	defer l.probeMu.Unlock()
 	now = advanceClock(&l.probeLast, now)
-	row, found := l.probes.rows[client]
+	address = l.addMiss(&l.probes, a.address, digest, l.policy.DistinctPaths, now)
+	if a.session != "" {
+		session = l.addMiss(&l.probeSessions, a.session, digest, a.threshold, now)
+	}
+	return address, session
+}
+
+// Retain just digests of distinct paths until the first signal, then keep
+// the deadlines alone. Caller holds probeMu.
+func (l *limits) addMiss(table *clientTable[probeWindow], key string, digest [sha256.Size]byte, threshold int, now time.Time) string {
+	row, found := table.rows[key]
 	if !found || !now.Before(row.expires) {
-		if !found && !l.probes.makeRoom(func(w probeWindow) bool { return !now.Before(w.expires) }) {
+		if !found && !table.makeRoom(func(w probeWindow) bool { return !now.Before(w.expires) }) {
 			return "probing_table_full"
 		}
-		l.probes.set(client, probeWindow{
+		table.set(key, probeWindow{
 			paths:   [][sha256.Size]byte{digest},
 			expires: now.Add(time.Duration(l.policy.WindowSeconds) * time.Second),
 		})
@@ -264,8 +321,8 @@ func (l *limits) recordMiss(client, path string, now time.Time) string {
 		return ""
 	}
 	row.paths = append(row.paths, digest)
-	if len(row.paths) < l.policy.DistinctPaths {
-		l.probes.set(client, row)
+	if len(row.paths) < threshold {
+		table.set(key, row)
 		return ""
 	}
 	row.paths = nil
@@ -275,15 +332,25 @@ func (l *limits) recordMiss(client, path string, now time.Time) string {
 			row.expires = row.blockedUntil
 		}
 	}
-	l.probes.set(client, row)
+	table.set(key, row)
 	return "reconnaissance_like"
 }
 
-func (l *limits) retryAfter(client string, now time.Time) int {
+func (l *limits) probeRetry(client string, a probeAttempt, now time.Time) int {
 	l.probeMu.Lock()
 	defer l.probeMu.Unlock()
 	now = advanceClock(&l.probeLast, now)
 	until := l.probes.rows[client].blockedUntil
+	if a.address != client {
+		if local := l.probes.rows[a.address].blockedUntil; local.After(until) {
+			until = local
+		}
+	}
+	if a.session != "" {
+		if signed := l.probeSessions.rows[a.session].blockedUntil; signed.After(until) {
+			until = signed
+		}
+	}
 	if !until.After(now) {
 		return 0
 	}

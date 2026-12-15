@@ -40,8 +40,8 @@ type protectionJournal struct {
 func protectionSeverity(code, action string) string {
 	if action == "signal" {
 		switch code {
-		case "reconnaissance_like", "mixed_violations", "artex_enrich", "sustained_pressure",
-			"probing_table_full", "scraping_table_full", "violation_table_full",
+		case "reconnaissance_like", "access_probing", "mixed_violations", "artex_enrich", "artex_assessment", "sustained_pressure",
+			"probing_table_full", "access_probing_table_full", "scraping_table_full", "violation_table_full",
 			"scraping_like", "scraping_sustained", "scraping_blocked", "scraping_paced",
 			"ai_table_full", "ai_queue_full", "ai_boundary_full", "ai_history_full",
 			"ai_auth", "ai_quota", "ai_unavailable", "ai_timeout", "ai_invalid", "ai_budget", "ai_paused",
@@ -65,9 +65,9 @@ func protectionSeverity(code, action string) string {
 	case "authentication_required", "protected_path", "client_policy", "method_not_allowed",
 		"invalid_host", "invalid_client", "invalid_target", "invalid_body", "body_too_large",
 		"contract_path", "contract_query", "contract_body", "contract_media",
-		"client_rate", "site_rate", "capacity", "route_capacity", "route_client_rate",
+		"client_rate", "site_rate", "capacity", "route_capacity", "route_group_capacity", "route_client_rate",
 		"route_sustained_rate", "route_aggregate_rate", "route_group_client_rate",
-		"route_group_aggregate_rate", "route_group_cooldown", "probing_cooldown",
+		"route_group_aggregate_rate", "route_group_cooldown", "probing_cooldown", "access_cooldown",
 		"scraping_cooldown", "scraping_pacing", "ai_cooldown", "ai_pacing":
 		if action == "observed" {
 			return "low"

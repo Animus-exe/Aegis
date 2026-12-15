@@ -46,7 +46,7 @@ func pressureClass(reason string) int {
 	switch reason {
 	case "site_rate", "route_aggregate_rate", "route_group_aggregate_rate":
 		return sharedRatePressure
-	case "capacity", "route_capacity":
+	case "capacity", "route_capacity", "route_group_capacity":
 		return concurrencyPressure
 	}
 	return 0

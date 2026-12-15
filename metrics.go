@@ -34,7 +34,8 @@ func newCounters(c *Config) *counters {
 	m := Metrics{Rejected: map[string]int64{}, Observed: map[string]int64{},
 		Signals: map[string]int64{}, RouteLimits: map[string]RouteMetrics{}}
 	for _, r := range c.Routes {
-		if c.AI.covers(&r) || c.Intelligence != nil || c.Dashboard != nil || r.Contract != nil || r.BudgetGroup != "" || r.Scraping != nil || r.MaxConcurrent > 0 || r.ClientRate != nil || r.SustainedRate != nil || r.AggregateRate != nil {
+		if c.AI.covers(&r) || c.Intelligence != nil || c.Dashboard != nil || r.Contract != nil || r.BudgetGroup != "" ||
+			r.AccessProbing != nil || r.Scraping != nil || r.MaxConcurrent > 0 || r.ClientRate != nil || r.SustainedRate != nil || r.AggregateRate != nil {
 			m.RouteLimits[r.ID] = RouteMetrics{Observed: map[string]int64{}, Rejected: map[string]int64{}, Signals: map[string]int64{}}
 		}
 	}
@@ -118,7 +119,7 @@ func (c *counters) signalRoute(reason string, route *Route) {
 		c.events.record(reason, "signal", route)
 		if c.intelligence != nil {
 			switch reason {
-			case "reconnaissance_like", "mixed_violations", "scraping_like", "scraping_sustained", "scraping_verified", "scraping_resumed", "ai_paced", "ai_throttled", "ai_suspicious", "ai_likely_abuse", "ai_challenge", "sustained_pressure":
+			case "reconnaissance_like", "access_probing", "mixed_violations", "scraping_like", "scraping_sustained", "scraping_verified", "scraping_resumed", "ai_paced", "ai_throttled", "ai_suspicious", "ai_likely_abuse", "ai_challenge", "sustained_pressure":
 				c.intelligence.collector.note(c.intelligence.g.now(), route, reason, "signal")
 			}
 		}

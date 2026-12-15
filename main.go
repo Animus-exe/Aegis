@@ -23,13 +23,14 @@ import (
 	"unicode/utf8"
 )
 
-const version = "0.20.0"
+const version = "0.21.0"
 const loopback = "127.0.0.1"
 const usage = `aegis — HTTP protection proxy
   aegis --init-autonomous --help                             Configure AI traffic protection for your site
-  aegis --check-server <config.json>                         Validate deployment and credentials offline
+  aegis --check-server [--private-only] <config.json>        Validate deployment and credentials offline
   aegis --check-provider <config.json>                       Send synthetic reviews to configured models (may incur charges)
-  aegis --server <config.json>                               Start with deployment checks
+  aegis --server [--private-only] <config.json>              Start with deployment checks
+                                                             --private-only requires every route to be private
   aegis --simulate <current.json> <candidate.json> <scenarios.json>
                                                              Compare synthetic requests offline
   aegis --coordinator <coordinator.json>                      Serve shared defensive state
@@ -275,7 +276,10 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, stderr 
 	providerCheck := command == "--check-provider"
 	server := command == "--server" || command == "--check-server" || providerCheck
 	check := command == "--check" || command == "--check-server" || providerCheck
-	if (server || check) && len(args) == 2 {
+	privateOnly := (command == "--server" || command == "--check-server") && len(args) == 3 && args[1] == "--private-only"
+	if privateOnly {
+		file = args[2]
+	} else if (server || check) && len(args) == 2 {
 		file = args[1]
 	} else if len(args) != 1 {
 		return errors.New(usage)
@@ -291,6 +295,13 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, stderr 
 	if err != nil {
 		return err
 	}
+	// Keep the service's privacy requirement independent of the policy
+	// file being deployed. Unlisted paths already fail closed with a route list.
+	if privateOnly && (len(c.Routes) == 0 || slices.ContainsFunc(c.Routes, func(r Route) bool {
+		return r.Access != "private"
+	})) {
+		return errors.New("--private-only requires an explicit route list with every route private")
+	}
 	if check {
 		secrets, err := c.loadSecrets()
 		if err != nil {
@@ -301,6 +312,10 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, stderr 
 		}
 		if providerCheck {
 			return checkProvider(ctx, c, secrets, out)
+		}
+		if privateOnly {
+			_, err = fmt.Fprintln(out, "Configuration valid (enforce mode, private routes only).")
+			return err
 		}
 		_, err = fmt.Fprintf(out, "Configuration valid (%s mode).\n", c.Mode)
 		return err

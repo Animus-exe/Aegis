@@ -4,7 +4,7 @@ set -euo pipefail
 set +x
 umask 077
 
-version=0.20.0
+version=0.21.0
 base_url="https://github.com/Animus-exe/Aegis/releases/download/v$version"
 source_build=false
 preview=false
@@ -66,10 +66,10 @@ else
     case $(uname -m) in
         x86_64|amd64)
             arch=amd64
-            digest=61d7cf2ddad4a75061278c7e82bb81038421ff8fc07974a3eaefd4567b84ff78 ;;
+            digest=07474eef002d2af82eb0a62f4d2b8ac0038ab448b8c69715b647dc90baae30ef ;;
         aarch64|arm64)
             arch=arm64
-            digest=dfdf914b078f15f8e499adce02a7d0b752712f84ceb30b472801b685bc8ca513 ;;
+            digest=5f081ab8a24b9e32c732f4844d8ec126391deb2d20bb716c6d608f8399d5884f ;;
         *) die 'Available Linux downloads support x86-64 and ARM64.' ;;
     esac
     package="aegis-$version-linux-$arch"
@@ -81,14 +81,16 @@ else
     bin="$root/aegis"
 fi
 [[ $("$bin" --version) == "$version" ]] || die 'Unexpected Aegis binary version.'
-for file in aegis.service nginx-location.conf nginx-mtls.conf; do
-    [[ -f "$root/deploy/$file" ]] || die "Missing deploy/$file."
+locations=("$root/deploy/nginx-location.conf" "$root/deploy/nginx-location-http3.conf" "$root/deploy/nginx-mtls.conf")
+for file in "$root/deploy/aegis.service" "${locations[@]}"; do
+    [[ -f "$file" ]] || die "Missing $file."
 done
 
 printf '\nAegis %s · single-site setup\n' "$version" >&2
-public=$(ask 'Public site (e.g. https://shop.example.org):')
+public=$(ask 'Public HTTPS site (e.g. https://shop.example.org):')
 [[ -n $public ]] || die 'Enter the public HTTPS site.'
 [[ $public == *://* ]] || public="https://$public"
+[[ $public == [Hh][Tt][Tt][Pp][Ss]://* ]] || die 'Enter a public HTTPS origin such as https://shop.example.org.'
 origin=$(ask 'Private application URL [http://127.0.0.1:8080]:' http://127.0.0.1:8080)
 args=(--init-autonomous --public "$public" --upstream "$origin" --app-auth
       --dashboard-token /etc/aegis/dashboard.token)
@@ -156,7 +158,7 @@ trap 'printf "Setup stopped. Check the last error and the manual installation gu
 sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin aegis
 sudo install -d -m 0755 /opt/aegis/deploy
 sudo install -m 0755 "$bin" /opt/aegis/aegis
-sudo install -m 0644 "$root/deploy/nginx-location.conf" "$root/deploy/nginx-mtls.conf" /opt/aegis/deploy/
+sudo install -m 0644 "${locations[@]}" /opt/aegis/deploy/
 sudo install -d -o root -g aegis -m 0750 /etc/aegis
 sudo install -o root -g aegis -m 0640 "${settings[@]}" /etc/aegis/
 sudo install -d -o aegis -g aegis -m 0700 /var/lib/aegis
@@ -174,10 +176,11 @@ Aegis is running on 127.0.0.1:8787. Your public traffic has not changed.
 1. Check a known route locally and confirm that it reaches your app.
 2. After verifying access rules, replace the app location in the HTTPS server block with
    include /opt/aegis/deploy/nginx-location.conf;
+   For HTTP/3, follow the HTTP/3 section in the deployment guide instead.
 3. Run sudo nginx -t && sudo systemctl reload nginx and verify your site over HTTPS.
 
 Dashboard access requires /etc/aegis/dashboard.token and an SSH tunnel to 127.0.0.1:8788.
-Cutover and rollback guide: https://github.com/Animus-exe/Aegis/blob/main/deploy/README.md#connect-nginx
+Cutover and rollback guide: https://github.com/Animus-exe/Aegis/blob/v0.21.0/deploy/README.md#connect-nginx
 NEXT
 if ! "$file_key"; then
     cat <<'AI'

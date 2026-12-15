@@ -21,6 +21,7 @@ const autonomousUsage = `aegis --init-autonomous --public https://SITE --upstrea
 --dashboard-file requires --dashboard-token. Connect a provider in the dashboard
 after startup. Local rules remain active before connecting and after disconnecting.
 --app-auth forwards permitted paths to the application for authentication.
+It limits repeated access denials and paces bulk HTML reads by directory.
 --policy imports a strict route list. Private routes need a new 7-day gateway token.
 Use absolute file paths. Supply secrets separately, never as command arguments.
 Writes server JSON to stdout. No network calls. Use --check-server before starting.`

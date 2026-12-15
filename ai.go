@@ -267,6 +267,10 @@ func (m *aiMonitor) admit(route *Route, key string, now time.Time) (string, int)
 	return "", 0
 }
 
+func (m *aiMonitor) reviewsReading(kind string, profiles ...readingProfile) bool {
+	return m.cfg.ReviewReading || kind == "collection" && len(profiles) > 0 && profiles[0].review != nil
+}
+
 // Successful activity lives in a separate bounded table. An incident gets
 // only the count preceding it. Subsequent successes are counter-evidence.
 func (m *aiMonitor) record(route *Route, key, path, kind string, now time.Time, profiles ...readingProfile) {
@@ -275,8 +279,7 @@ func (m *aiMonitor) record(route *Route, key, path, kind string, now time.Time, 
 	}
 	// A successful page remains counter-evidence by default. An explicit
 	// Strong verification candidate has its own restricted review path.
-	if (kind == "collection" || kind == "continued") && !m.cfg.ReviewReading &&
-		!(kind == "collection" && len(profiles) > 0 && profiles[0].review != nil) {
+	if (kind == "collection" || kind == "continued") && !m.reviewsReading(kind, profiles...) {
 		kind = "success"
 	}
 	var digest uint64

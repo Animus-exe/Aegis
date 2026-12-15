@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -127,7 +128,19 @@ func policyRevision(c *Config) string {
 		a.KeyFile, a.DashboardFile = "", ""
 		p.AI = &a
 	}
-	data, _ := json.Marshal(&p)
+	// Method scopes are policy, while gateway secrets and expiry dates
+	// can rotate independently on each machine. Preserve old fingerprints
+	// when there are no scopes.
+	scopes := make(map[string][]string)
+	for _, cred := range c.Credentials {
+		if cred.Methods != nil {
+			scopes[cred.ID] = slices.Sorted(slices.Values(cred.Methods))
+		}
+	}
+	data, _ := json.Marshal(struct {
+		*Config
+		Scopes map[string][]string `json:"credentialMethods,omitempty"`
+	}{&p, scopes})
 	return fmt.Sprintf("%x", sha256.Sum256(append([]byte(version+"\n"), data...)))[:16]
 }
 

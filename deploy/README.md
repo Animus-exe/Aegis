@@ -38,7 +38,7 @@ CGO_ENABLED=0 go build -trimpath -buildvcs=false -o aegis .
 sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin aegis
 sudo install -d -m 0755 /opt/aegis/deploy
 sudo install -m 0755 aegis /opt/aegis/aegis
-sudo install -m 0644 deploy/nginx-location.conf deploy/nginx-mtls.conf /opt/aegis/deploy/
+sudo install -m 0644 deploy/nginx-location.conf deploy/nginx-location-http3.conf deploy/nginx-mtls.conf /opt/aegis/deploy/
 sudo install -m 0644 deploy/aegis.service /etc/systemd/system/aegis.service
 sudo install -d -m 0750 -o root -g aegis /etc/aegis
 ```
@@ -47,7 +47,7 @@ sudo install -d -m 0750 -o root -g aegis /etc/aegis
 
 Fresh guided installs use this mode automatically. For terminal-based setup, add `--file-key` to the installer. That option keeps credentials under server control and supports compatible endpoints. The dashboard shows the active provider but cannot change file-managed keys.
 
-For an existing installation, [back up the installed binary and configuration](#change-or-roll-back) and install the verified 0.20.0 binary or newer. Keep the previous key file protected for rollback. The fresh installer refuses to overwrite existing deployments.
+For an existing installation, [back up the installed binary and configuration and upgrade Aegis](#upgrade-to-0210). Keep the previous key file protected for rollback. The fresh installer refuses to overwrite existing deployments.
 
 1. Enable the [private dashboard](../OPERATIONS.md#dashboard) with a dedicated generated token. Keep the dashboard off public routes. Anyone with dashboard access can replace or disconnect the provider in this mode.
 2. In the existing `ai` object, keep the action, budgets, route selection and review flags. Remove `keyFile`, `provider`, `model`, `endpoint`, `incidentModel` and `repositoryModel` if present. Add `"dashboardFile": "/var/lib/aegis/provider.json"`. Use a new file path outside the site and repository. Each process needs its own file.
@@ -91,7 +91,7 @@ Enter a model ID supported by your account. Use only an inference service you tr
 
 ### Existing application login
 
-Choose this when the application already authenticates and authorizes users. The generated public route permits GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS across the site. Local rate, probe and protected-path controls still apply. Review this scope before exposing traffic.
+Choose this when the application already authenticates and authorizes users. The generated public route permits GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS across the site. Local rate, probe and protected-path controls still apply. Review this scope before exposing traffic. Aegis 0.21.0 also enables [access denial limits](../OPERATIONS.md#limit-repeated-access-denials) and [reading limits by directory](../OPERATIONS.md#reading-limits) on new application profiles. Check the effect on shared networks, API calls and legitimate bulk readers before rollout.
 
 ```sh
 /opt/aegis/aegis --init-autonomous \
@@ -169,6 +169,38 @@ Expect `traffic OK` and `incident OK`. Enabling repository review adds `reposito
 
 ## Start the service
 
+### Optional private-only startup check
+
+Use `--private-only` only for a dedicated private service running Aegis 0.21.0 or newer. Leave the supplied unit unchanged for public or mixed sites.
+
+Start with `--init-private` or an explicit list of private routes. With `--private-only`, both validation and startup apply the usual server checks and reject a missing route list or any public route. You can list only exact private paths. Ordinary requests for unlisted paths then receive 404. Without the flag the usual server policy applies.
+
+Validate the installed configuration as the service account. Stop on failure. Inspect the unit and existing drop-ins before editing.
+
+```sh
+sudo -u aegis /opt/aegis/aegis --check-server --private-only /etc/aegis/config.json
+sudo systemctl cat aegis.service
+```
+
+For the supplied unit, use `sudo systemctl edit aegis.service` to add the following drop-in. The empty assignments reset the command lists. If you have custom commands or paths, merge the flag into your existing Aegis commands and retain all other checks in their original order.
+
+```ini
+[Service]
+ExecStartPre=
+ExecStartPre=/opt/aegis/aegis --check-server --private-only /etc/aegis/config.json
+ExecStart=
+ExecStart=/opt/aegis/aegis --server --private-only /etc/aegis/config.json
+```
+
+Reload systemd and confirm both effective commands include the flag. For a running service, restart during a maintenance window to apply the change. Keep the drop-in with its matching binary and configuration for rollback.
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl show aegis.service -p ExecStartPre -p ExecStart
+```
+
+### Start the installed unit
+
 ```sh
 sudo systemd-analyze verify /etc/systemd/system/aegis.service
 sudo systemctl daemon-reload
@@ -178,7 +210,7 @@ sudo systemctl status aegis.service --no-pager
 
 ### Verify the local service
 
-The unit creates `/var/lib/aegis` for history. It runs an offline configuration check at startup. Provider availability never gates service startup, though the key file must be readable and valid. Verify a known read before switching traffic. Change the host and path to match your site.
+The unit creates `/var/lib/aegis` for history. It runs an offline configuration check at startup. Provider availability never gates service startup. Any configured key file must be readable and valid. Verify a known read before switching traffic. Change the host and path to match your site. Run the final `--incidents` command only if history is enabled.
 
 ```sh
 curl -i -H 'Host: site.example' -H 'X-Forwarded-For: 192.0.2.10' http://127.0.0.1:8787/
@@ -186,15 +218,29 @@ sudo journalctl -u aegis.service -n 30 --no-pager
 sudo -u aegis /opt/aegis/aegis --incidents /etc/aegis/config.json
 ```
 
-Confirm the application returned its expected response, one application request arrived and the public redirect hostname is correct. Allow a history sync, then check for the instance in `activeInstances` and a healthy sync in the journal. A site without incidents can have an empty incident list.
+For a public page, confirm the application returned its expected response, one application request arrived and the public redirect hostname is correct. A private route should return 401 without a grant and create no app request. With history enabled, allow a sync, then check for the instance in `activeInstances` and a healthy sync in the journal. A site without incidents can have an empty incident list.
 
 ## Connect Nginx
 
-Back up the virtual host. Replace its application `location /` block with this line inside the HTTPS `server` block.
+Back up the HTTPS virtual host and preserve its access controls. For an HTTP/3 listener, use the [HTTP/3 location](#http3-listeners) below. For HTTP/1.1 and HTTP/2 only, replace the application's existing `location /` inside the TLS `server` block with the following include.
 
 ```nginx
 include /opt/aegis/deploy/nginx-location.conf;
 ```
+
+### HTTP/3 listeners
+
+On an existing HTTP/3 virtual host, use the following [location](nginx-location-http3.conf) from Aegis 0.21.0 or newer in place of the previous include. Use exactly one application location. It handles HTTP/1.1 and HTTP/2 on the same host as well. This requires Nginx 1.29.3 or later with the [HTTP/3 module](https://nginx.org/en/docs/http/ngx_http_v3_module.html). Nginx describes this module as experimental.
+
+```nginx
+include /opt/aegis/deploy/nginx-location-http3.conf;
+```
+
+HTTP/3 can carry the authority without a separate Host field. The location uses the [Nginx host and request port variables](https://nginx.org/en/docs/http/ngx_http_core_module.html#var_request_port) to send the host and any explicit port to Aegis on HTTP/3. The HTTP/1.1 and HTTP/2 paths retain their original Host handling. Configure the public origin for the intended hostname and port.
+
+The include does not enable QUIC or open a UDP listener. Keep the existing TLS, client verification and access controls. On installations limited to HTTP/1.1 and HTTP/2, keep `nginx-location.conf`. Verify each protocol actually negotiated on staging and confirm both permitted and refused requests against application counters.
+
+### Check the selected HTTPS location
 
 Preserve existing access controls. Review more specific locations, rewrites, caches and alternate hostnames for direct paths to the application. The [location snippet](nginx-location.conf) overwrites `X-Forwarded-For`, forwards the incoming host and disables proxy caching. Its `1m` body limit matches Aegis's default `maxBodyBytes` of 1,048,576. Adjust both together for larger uploads.
 
@@ -207,11 +253,26 @@ sudo journalctl -u aegis.service -n 30 --no-pager
 
 ### Verify the cutover
 
-- Request a public page, its assets and a representative API read over HTTPS. Confirm the expected response and corresponding application log entries. Verify redirects keep the public hostname.
+These checks cover the configured access policy for clients whose requests pass through Aegis. They cannot establish resistance to a specific testing tool.
+
+- If your site has public routes, request a public page, its assets and a representative API read over HTTPS. Confirm the expected response and corresponding application log entries. Verify redirects keep the public hostname.
 - Use a test account for login, a permitted write and logout. Confirm an independent session cannot read private data. Check the browser's cookie and cache behavior.
-- For strict policies, confirm unlisted paths return 404 and missing gateway credentials return 401. Neither request should reach the application. Confirm an authorized gateway request does reach it.
+- For strict policies, confirm unlisted paths return 404 without reaching the application.
+- For each private HTTPS hostname, check a configured path with and without a valid grant. Expect a successful authorized read with `Cache-Control: private, no-store` and a 401 with zero app contacts for the missing grant. With mutual TLS, use a trusted client certificate for both checks. Independently confirm that missing and untrusted certificates stop at Nginx.
+- Where reader and editor credentials have different method limits, verify a reader can view a test record, a reader update stops before the app, and an authorized editor update changes only that record. Check stored data and app contacts alongside Aegis counters.
+- On isolated staging only, check the outage case. With Aegis unavailable, Nginx should return a gateway error and the app should receive zero requests. Restore Aegis and repeat the authorized read.
 - Review `aegis_metrics` for unexpected refusals and upstream failures. Confirm history sync, budget and [traffic review status](../OPERATIONS.md#verify-autonomous-protection). Keep the dashboard off public routes.
 - If you staged with `--observe`, use the [promotion steps](../OPERATIONS.md#verify-autonomous-protection) once normal user journeys and proposed decisions look correct.
+
+## Upgrade to 0.21.0
+
+The guided installer is for new installations. On an existing host, keep the current configuration and make a protected [rollback copy](#change-or-roll-back) of the binary, configuration, service overrides, Nginx files and incident history.
+
+1. Download the [Linux archive for your CPU and SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/tag/v0.21.0). In a new directory containing just those two files, run `sha256sum --check --ignore-missing SHA256SUMS`. Confirm the archive name and an `OK` result before extraction.
+2. Run the extracted binary with `--version` and validate the existing configuration with `--check-server` as the service user. Install the verified binary at your current path. Keep the existing service account and credentials. For a coordinated deployment, upgrade all incident history readers and writers before enabling new rules.
+3. Review the [client indicator settings](../OPERATIONS.md#tune-a-route-policy). Aegis recognizes more versions of `artex-enrich` and reserves the `__Host-aegis-visit` cookie in both directions even with tracking disabled. Check that your app uses a different cookie name.
+4. Existing configurations retain their route settings. Review [access denial limits](../OPERATIONS.md#limit-repeated-access-denials), [reading limits](../OPERATIONS.md#reading-limits) and [session caching](../OPERATIONS.md#protect-application-sessions-from-caching) before opting in. If the site already serves HTTP/3, install the new [HTTP/3 location](#http3-listeners) from the archive and review local customizations before switching includes.
+5. Validate the installed files, restart the service during a maintenance window and [verify the cutover](#verify-the-cutover). If you enable [private-only startup](#optional-private-only-startup-check), keep the systemd override with the matching binary.
 
 ## Change or roll back
 

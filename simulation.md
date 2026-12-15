@@ -47,11 +47,11 @@ Use synthetic data only. Keep logs, actual client addresses, cookies, payment da
 | `path` | Required site-relative request path, optionally with a query such as `/catalog?page=2`. Use the same path rules as the proxy. |
 | `client` | Synthetic address number from 1 to 254. Defaults to 1. Reuse a number to share IP budgets. |
 | `session` | Browser cookie store from 1 to 4,096. Omit or set to 0 to discard cookies. Use separate sessions with the same client to model shared addresses. |
-| `credentialId` | Credential ID present in at least one policy. Omit for anonymous requests. Each policy checks its own route grants and expiry at the simulated time. |
-| `agent` | Fixed client profile. Choose `browser` (default), `norma` or `artex` to exercise client indicator rules. |
+| `credentialId` | Credential ID present in at least one policy. Omit for anonymous requests. Each policy checks its route grants, the credential's optional `methods` list and expiry at the simulated time. |
+| `agent` | Fixed client profile. Choose `browser` (default), `norma`, `artex` (enrichment) or `artex-assessment` to exercise client indicator rules. |
 | `body` | Optional synthetic JSON value, up to 64 KiB. For an object contract, use a JSON object directly. |
 | `contentType` | Defaults to `application/json` when a body is present. Use `text/plain` to check a media type mismatch. |
-| `originStatus` | Integer HTTP status from 200 to 599 for the simulated origin. Defaults to 200. Successful and missing pages can affect later requests. |
+| `originStatus` | Integer HTTP status from 200 to 599 for the simulated origin. Defaults to 200. Use 401 or 403 to test `accessProbing` on a public prefix and 404 or 405 to test `probing`. |
 | `html` | Set to `true` for an HTML request and response, including visits that should count toward reading limits. Defaults to `false`. |
 
 For a policy with a `gateway` credential and a JSON endpoint, a sequence might include these entries.
@@ -63,6 +63,28 @@ For a policy with a `gateway` credential and a JSON endpoint, a sequence might i
   {"atMs": 800, "method": "POST", "path": "/catalog", "body": {"item": 7}}
 ]
 ```
+
+## Check access denial limits
+
+On a public prefix, compare a route without `accessProbing` to the same route with `"accessProbing": {"action":"throttle","distinctPaths":5,"sessionDistinctPaths":3,"windowSeconds":90,"cooldownSeconds":15}`. Use HTTPS for the public origin and global enforcement in both files. With a matching `/items` route, try this scenario.
+
+```json
+{
+  "startAt": "2026-12-15T00:00:00Z",
+  "requests": [
+    {"atMs": 0, "method": "GET", "path": "/items", "session": 1},
+    {"atMs": 1000, "method": "GET", "path": "/items/a", "session": 1, "originStatus": 403},
+    {"atMs": 2000, "method": "GET", "path": "/items/a?page=2", "session": 1, "originStatus": 403},
+    {"atMs": 3000, "method": "GET", "path": "/items/b", "session": 1, "originStatus": 401},
+    {"atMs": 4000, "method": "GET", "path": "/items/c", "session": 1, "originStatus": 403},
+    {"atMs": 5000, "method": "GET", "path": "/items", "session": 1},
+    {"atMs": 5000, "method": "GET", "path": "/items", "session": 2},
+    {"atMs": 19000, "method": "GET", "path": "/items", "session": 1}
+  ]
+}
+```
+
+The first response establishes a signed session. The two visits to `/items/a` count as one denied path. Request 5 triggers `access_probing`. Only request 6 receives a local 429 with `access_cooldown`. The second visitor on the same address and the first visitor after expiry both reach the simulated application.
 
 ## Interpret the report
 

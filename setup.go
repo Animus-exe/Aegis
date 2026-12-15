@@ -28,7 +28,7 @@ func setup(args []string, in io.Reader, out, prompts io.Writer) error {
 	var policyFile, tokenFile string
 	scope := "The whole site is public. Use a route policy to require credentials on sensitive paths.\n" +
 		"Cautious observes bulk HTML reads. Balanced and strong throttle them without cookies.\n" +
-		"A cooldown affects all GETs from the same IP on this route.\n"
+		"Repeated 401 or 403 responses across distinct paths can pause all methods on this route for the same IP.\n"
 	if len(args) >= 3 {
 		policyFile = args[2]
 		scope = "Your strict route policy controls access, collection checks and group limits. These rules stay unchanged.\n"
@@ -56,7 +56,7 @@ func setup(args []string, in io.Reader, out, prompts io.Writer) error {
 	var err error
 	opts.level, err = ask(scope+`All levels enforce protected paths, access rules and rate limits.
   cautious    Observe client indicators and probes. Allow larger bursts.
-  balanced    Block ARTEX's marker and throttle repeated probes.
+  balanced    Block ARTEX assessment and enrichment labels and throttle repeated probes.
   strong      Also block the shared Norma marker and tighten limits.
 Shared networks and fast readers are more likely to be throttled at stronger levels.
 Protection level [balanced] > `, "balanced")
@@ -206,7 +206,7 @@ func (o setupOptions) apply(cfg map[string]any, customRoutes bool) error {
 		cfg["anonymousChallenges"] = o.challenges
 	}
 	rate := Rate{90, 15}
-	indicators := ClientIndicatorPolicy{"block", "observe"}
+	indicators := ClientIndicatorPolicy{ARTEXEnrich: "block", ARTEXAssessment: "block", NormaWebFetch: "observe"}
 	probes := ProbePolicy{"throttle", 16, 30, 30}
 	reads := ScrapePolicy{
 		Graduated: true, Adaptive: true,
@@ -217,7 +217,7 @@ func (o setupOptions) apply(cfg map[string]any, customRoutes bool) error {
 	switch o.level {
 	case "cautious":
 		rate = Rate{120, 20}
-		indicators.ARTEXEnrich = "observe"
+		indicators.ARTEXEnrich, indicators.ARTEXAssessment = "observe", "observe"
 		probes.Action, reads.Action = "observe", "observe"
 	case "strong":
 		rate = Rate{60, 10}
@@ -236,17 +236,29 @@ func (o setupOptions) apply(cfg map[string]any, customRoutes bool) error {
 		if !ok || route["access"] != "public" || route["prefix"] != "/" {
 			return errors.New("setup expects a public root route")
 		}
-		// A site-wide route can mix HTML, assets and API requests behind a
-		// shared IP. Keep bulk-read enforcement opt-in for dedicated routes.
-		if o.autonomous != nil {
-			reads.Action = "observe"
+		access := defaultAccessProbing()
+		access.Action = probes.Action
+		if o.level == "strong" {
+			access.DistinctPaths = 12
 		}
+		if o.autonomous != nil {
+			// Slow a single visitor before their misses affect a shared network.
+			route["probeSessionDistinctPaths"] = 8
+			// The application owns all routes. Keep limits on one directory
+			// from interfering with other sections and signed readers.
+			reads.Scope, reads.VisitorCookie, reads.AnonymousPages = "section", true, 50
+			reads.BurstPause, reads.BurstGracePages = true, 8
+			reads.CooldownSeconds, reads.Sustained.CooldownSeconds = 15, 30
+			access.SessionDistinctPaths = 12
+			access.PreserveCleanSessions = true
+		}
+		route["accessProbing"] = access
 		route["scraping"] = reads
 		if o.level == "strong" && o.readingPrefix != "" {
 			reads.BurstChallenge = true
 			cfg["routes"] = append(routes, map[string]any{
 				"id": "reading", "access": "public", "prefix": o.readingPrefix,
-				"methods": []string{"GET", "HEAD"}, "scraping": reads,
+				"methods": []string{"GET", "HEAD"}, "scraping": reads, "accessProbing": access,
 			})
 		}
 	}

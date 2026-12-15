@@ -81,8 +81,24 @@ func (d *scrapeDetector) historyKey(routeID, identity string) string {
 	return string(key[:])
 }
 
-func (d *scrapeDetector) identify(r *http.Request, route *Route, client string, now time.Time) readAttempt {
-	a := readAttempt{key: d.historyKey(route.ID, "ip:"+client), at: now}
+// Use the same namespace for admissions, issued cookies and first-page
+// claims. Route IDs cannot contain NUL. Never retain a raw directory name.
+func (a readAttempt) namespace(route *Route) string {
+	if route.Scraping.Scope != "section" {
+		return route.ID
+	}
+	var section [8]byte
+	binary.LittleEndian.PutUint64(section[:], a.section)
+	return route.ID + "\x00" + string(section[:])
+}
+
+func (d *scrapeDetector) identify(r *http.Request, route *Route, client, path string, now time.Time) readAttempt {
+	a := readAttempt{at: now}
+	if p := route.Scraping; p.Scope == "section" || p.BurstPause || p.BurstChallenge {
+		a.section = d.pauseSection(path)
+	}
+	scope := a.namespace(route)
+	a.key = d.historyKey(scope, "ip:"+client)
 	// An untrusted diversity hint can only add a bounded grace period.
 	// It never changes the identity used by the limiter.
 	a.hint = maphash.String(d.seed, r.UserAgent())
@@ -90,7 +106,7 @@ func (d *scrapeDetector) identify(r *http.Request, route *Route, client string, 
 		if id := d.visitors.read(r.Header, now); id != "" {
 			a.hint = 0
 			a.address = a.key
-			a.key = d.historyKey(route.ID, "visit:"+id)
+			a.key = d.historyKey(scope, "visit:"+id)
 		} else {
 			a.issue = true
 		}
@@ -163,7 +179,7 @@ func (d *scrapeDetector) admission(a readAttempt, now time.Time) (int, string, b
 }
 
 // Keep the issuing page with the visitor who returned its signed cookie.
-// A client without storage consumes just one address row for this route.
+// A client without storage consumes one address row per configured scope.
 // d.mu covers both the removal and insertion.
 func (d *scrapeDetector) claim(a readAttempt, now time.Time, span time.Duration) (pageRead, bool) {
 	src := d.unconfirmed.rows[a.address]
@@ -463,12 +479,12 @@ func collectionPattern(reads []pageRead, threshold int, window time.Duration) bo
 
 // Only opted-in public GET routes reach this check. Shadow either policy
 // independently so a site can measure impact with its other protections on.
-func (g *guard) admitRead(w http.ResponseWriter, r *http.Request, route *Route, client string) (readAttempt, bool) {
+func (g *guard) admitRead(w http.ResponseWriter, r *http.Request, route *Route, client, path string) (readAttempt, bool) {
 	if route == nil || route.Scraping == nil || r.Method != http.MethodGet {
 		return readAttempt{}, true
 	}
 	now := g.now()
-	a := g.scraping.identify(r, route, client, now)
+	a := g.scraping.identify(r, route, client, path, now)
 	if retry, reason, escalated := g.scraping.admission(a, now); retry > 0 {
 		if escalated {
 			g.signalRoute("scraping_blocked", route)
@@ -488,14 +504,6 @@ func (g *guard) recordRead(a readAttempt, route *Route, path, target string, res
 		return "", profile
 	}
 	now := g.now()
-	if a.issue {
-		id := g.scraping.visitors.issue(res.Header, now)
-		if g.config.AI.covers(route) && g.ai.cfg.Reassess {
-			g.ai.rememberBoundary(g.ai.boundaryIdentity(id, true), route, now)
-		}
-		a.issuedTo = g.scraping.historyKey(route.ID, "visit:"+id)
-		g.signalRoute("scraping_cookie_issued", route)
-	}
 	_, query, _ := strings.Cut(target, "?")
 	id := g.scraping.pageID(route.Scraping, path, query)
 	reason := g.scraping.observe(route.Scraping, a, id, now, &profile)

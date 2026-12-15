@@ -50,10 +50,7 @@ func (v *visitorSigner) issue(h http.Header, now time.Time) string {
 		MaxAge: int(visitorLifetime / time.Second),
 	}
 	// Do not let a shared cache distribute the same identifier to other visitors.
-	h.Set("Cache-Control", "private, no-store")
-	for _, name := range []string{"CDN-Cache-Control", "Cloudflare-CDN-Cache-Control", "Surrogate-Control", "X-Accel-Expires"} {
-		h.Del(name)
-	}
+	preventResponseStorage(h)
 	h.Add("Set-Cookie", cookie.String())
 	return base64.RawURLEncoding.EncodeToString(nonce)
 }

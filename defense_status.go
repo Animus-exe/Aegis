@@ -87,7 +87,7 @@ func assessDefense(now time.Time, repo *repositoryStatus, events protectionEvent
 			switch e.Code {
 			case "sustained_pressure":
 				s.SustainedPressure = true
-			case "reconnaissance_like", "mixed_violations":
+			case "reconnaissance_like", "access_probing", "mixed_violations":
 				suspicious = true
 			}
 		}

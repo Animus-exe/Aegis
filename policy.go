@@ -46,20 +46,22 @@ type Config struct {
 	Routes              []Route               `json:"routes,omitempty"`
 	BudgetGroups        []BudgetGroup         `json:"budgetGroups,omitempty"`
 	StrictPublicRoutes  bool                  `json:"strictPublicRoutes,omitempty"`
+	NoStoreAppSessions  bool                  `json:"noStoreAppSessions,omitempty"`
 
 	denied []string
 	grants map[*Route][]*Credential
 }
 
 type ClientIndicatorPolicy struct {
-	ARTEXEnrich   string `json:"artexEnrich"`
-	NormaWebFetch string `json:"normaWebFetch"`
+	ARTEXAssessment string `json:"artexAssessment"`
+	ARTEXEnrich     string `json:"artexEnrich"`
+	NormaWebFetch   string `json:"normaWebFetch"`
 }
 
 func defaultClientIndicators() ClientIndicatorPolicy {
-	// The WebFetch product is shared by other applications. Existing sites
-	// can review that signal before choosing to refuse all matching requests.
-	return ClientIndicatorPolicy{ARTEXEnrich: "block", NormaWebFetch: "observe"}
+	// Keep authorized assessments and shared WebFetch clients observable on
+	// existing sites. New starter policies explicitly choose enforcement.
+	return ClientIndicatorPolicy{ARTEXEnrich: "block", ARTEXAssessment: "observe", NormaWebFetch: "observe"}
 }
 
 func (p *ClientIndicatorPolicy) UnmarshalJSON(data []byte) error {
@@ -67,7 +69,7 @@ func (p *ClientIndicatorPolicy) UnmarshalJSON(data []byte) error {
 	if _, err := decodeObject(data, p); err != nil {
 		return err
 	}
-	for _, action := range []string{p.ARTEXEnrich, p.NormaWebFetch} {
+	for _, action := range []string{p.ARTEXEnrich, p.ARTEXAssessment, p.NormaWebFetch} {
 		if action != "observe" && action != "block" && action != "off" {
 			return errors.New("client indicator actions must be observe, block or off")
 		}
@@ -83,6 +85,7 @@ type ProbePolicy struct {
 }
 
 type ScrapePolicy struct {
+	Scope           string          `json:"scope,omitempty"`
 	AIChallenge     bool            `json:"aiChallenge,omitempty"`
 	BurstChallenge  bool            `json:"burstChallenge,omitempty"`
 	BurstPause      bool            `json:"burstPause,omitempty"`
@@ -111,23 +114,25 @@ type Rate struct {
 }
 
 type Route struct {
-	Contract        *RequestContract `json:"contract,omitempty"`
-	BudgetGroup     string           `json:"budgetGroup,omitempty"`
-	ID              string           `json:"id"`
-	Prefix          string           `json:"prefix"`
-	Match           string           `json:"match,omitempty"`
-	Access          string           `json:"access"`
-	SecurityClass   string           `json:"securityClass,omitempty"`
-	AllowPublicData bool             `json:"allowPublicData,omitempty"`
-	ProbeScope      string           `json:"probeScope,omitempty"`
-	Scraping        *ScrapePolicy    `json:"scraping,omitempty"`
-	Methods         []string         `json:"methods"`
-	CredentialIDs   []string         `json:"credentialIds,omitempty"`
-	ClientRate      *Rate            `json:"clientRate,omitempty"`
-	SustainedRate   *Rate            `json:"sustainedRate,omitempty"`
-	AggregateRate   *Rate            `json:"aggregateRate,omitempty"`
-	Cost            int              `json:"cost,omitempty"`
-	MaxConcurrent   int              `json:"maxConcurrent,omitempty"`
+	Contract                  *RequestContract   `json:"contract,omitempty"`
+	BudgetGroup               string             `json:"budgetGroup,omitempty"`
+	ID                        string             `json:"id"`
+	Prefix                    string             `json:"prefix"`
+	Match                     string             `json:"match,omitempty"`
+	Access                    string             `json:"access"`
+	SecurityClass             string             `json:"securityClass,omitempty"`
+	AllowPublicData           bool               `json:"allowPublicData,omitempty"`
+	ProbeScope                string             `json:"probeScope,omitempty"`
+	ProbeSessionDistinctPaths int                `json:"probeSessionDistinctPaths,omitempty"`
+	AccessProbing             *AccessProbePolicy `json:"accessProbing,omitempty"`
+	Scraping                  *ScrapePolicy      `json:"scraping,omitempty"`
+	Methods                   []string           `json:"methods"`
+	CredentialIDs             []string           `json:"credentialIds,omitempty"`
+	ClientRate                *Rate              `json:"clientRate,omitempty"`
+	SustainedRate             *Rate              `json:"sustainedRate,omitempty"`
+	AggregateRate             *Rate              `json:"aggregateRate,omitempty"`
+	Cost                      int                `json:"cost,omitempty"`
+	MaxConcurrent             int                `json:"maxConcurrent,omitempty"`
 
 	key string
 }
@@ -136,6 +141,7 @@ type Credential struct {
 	ID          string    `json:"id"`
 	TokenSHA256 string    `json:"tokenSha256"`
 	ExpiresAt   time.Time `json:"expiresAt"`
+	Methods     []string  `json:"methods,omitempty"`
 	digest      [sha256.Size]byte
 }
 
@@ -313,6 +319,8 @@ func (p *ScrapePolicy) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	switch {
+	case fields["scope"] && p.Scope != "route" && p.Scope != "section":
+		return errors.New("scope must be route or section")
 	case p.Adaptive && !p.Graduated:
 		return errors.New("adaptive requires graduated pacing")
 	case p.BurstPause && (!p.Adaptive || p.DistinctPages <= 20):
@@ -460,13 +468,20 @@ func validID(s string) bool { return idPattern.MatchString(s) }
 
 func (c *Credential) UnmarshalJSON(data []byte) error {
 	var record struct {
-		ID          string `json:"id"`
-		TokenSHA256 string `json:"tokenSha256"`
-		ExpiresAt   string `json:"expiresAt"`
+		ID          string   `json:"id"`
+		TokenSHA256 string   `json:"tokenSha256"`
+		ExpiresAt   string   `json:"expiresAt"`
+		Methods     []string `json:"methods"`
 	}
 	if _, err := decodeObject(data, &record); err != nil {
 		return err
 	}
+	if record.Methods != nil {
+		if err := validateMethods(record.Methods); err != nil {
+			return fmt.Errorf("credential %w", err)
+		}
+	}
+	c.Methods = record.Methods
 	c.ID = record.ID
 	if !validID(c.ID) {
 		return errors.New("invalid credential id")
@@ -498,6 +513,21 @@ func validMethod(method string) bool {
 	return false
 }
 
+func validateMethods(methods []string) error {
+	if len(methods) == 0 {
+		return errors.New("methods must be nonempty")
+	}
+	if err := checkList(methods, "methods"); err != nil {
+		return err
+	}
+	for _, m := range methods {
+		if !validMethod(m) {
+			return errors.New("expected supported uppercase HTTP methods")
+		}
+	}
+	return nil
+}
+
 func (r *Route) UnmarshalJSON(data []byte) error {
 	*r = Route{Match: "prefix"}
 	fields, err := decodeObject(data, r)
@@ -521,16 +551,19 @@ func (r *Route) UnmarshalJSON(data []byte) error {
 	if r.Match != "exact" && r.Match != "prefix" {
 		return errors.New("route match must be exact or prefix")
 	}
-	if len(r.Methods) == 0 {
-		return errors.New("route methods must be nonempty")
+	if r.AccessProbing != nil && (r.Access != "public" || r.Match != "prefix") {
+		return errors.New("accessProbing requires a public prefix route")
 	}
-	if err := checkList(r.Methods, "methods"); err != nil {
-		return err
-	}
-	for _, m := range r.Methods {
-		if !validMethod(m) {
-			return errors.New("expected supported uppercase HTTP methods")
+	if fields["probeSessionDistinctPaths"] {
+		if r.Access != "public" || r.Match != "prefix" {
+			return errors.New("probeSessionDistinctPaths requires a public prefix route")
 		}
+		if r.ProbeSessionDistinctPaths < 2 {
+			return errors.New("probeSessionDistinctPaths must be at least 2")
+		}
+	}
+	if err := validateMethods(r.Methods); err != nil {
+		return fmt.Errorf("route %w", err)
 	}
 	if r.Scraping != nil {
 		if r.Access != "public" || !slices.Contains(r.Methods, "GET") {
@@ -538,6 +571,9 @@ func (r *Route) UnmarshalJSON(data []byte) error {
 		}
 		if (r.Scraping.BurstChallenge || r.Scraping.AIChallenge) && slices.Contains(r.Methods, "POST") {
 			return errors.New("reading verification needs a dedicated route without application POSTs")
+		}
+		if r.Match == "exact" && r.Scraping.Scope == "section" {
+			return errors.New("scraping.scope section requires a prefix route")
 		}
 		if r.Match == "exact" && len(r.Scraping.PageKeys) == 0 {
 			return errors.New("scraping on an exact route requires nonempty pageKeys")
@@ -619,6 +655,15 @@ func (c *Config) compileRoutes() error {
 	c.grants = make(map[*Route][]*Credential)
 	for i := range c.Routes {
 		r := &c.Routes[i]
+		if r.ProbeSessionDistinctPaths > c.Probing.DistinctPaths {
+			return fmt.Errorf("route %s: probeSessionDistinctPaths must not exceed probing.distinctPaths", r.ID)
+		}
+		if r.ProbeSessionDistinctPaths != 0 && !strings.HasPrefix(c.PublicOrigin, "https://") {
+			return fmt.Errorf("route %s: probeSessionDistinctPaths requires an HTTPS publicOrigin", r.ID)
+		}
+		if r.AccessProbing.signed() && !strings.HasPrefix(c.PublicOrigin, "https://") {
+			return fmt.Errorf("route %s: accessProbing.sessionDistinctPaths requires an HTTPS publicOrigin", r.ID)
+		}
 		if r.Scraping != nil && r.Scraping.VisitorCookie && !strings.HasPrefix(c.PublicOrigin, "https://") {
 			return fmt.Errorf("route %s: scraping.visitorCookie requires an HTTPS publicOrigin", r.ID)
 		}
@@ -740,7 +785,7 @@ func (c *Config) isDenied(path string) bool {
 	return false
 }
 
-func (c *Config) authenticate(route *Route, token string, now time.Time) bool {
+func (c *Config) authenticate(route *Route, method, token string, now time.Time) bool {
 	grants := c.grants[route]
 	if len(grants) == 0 || len(token) != 43 {
 		return false
@@ -754,7 +799,9 @@ func (c *Config) authenticate(route *Route, token string, now time.Time) bool {
 	allowed := 0
 	for _, credential := range grants {
 		match := subtle.ConstantTimeCompare(digest[:], credential.digest[:])
-		if now.Before(credential.ExpiresAt) {
+		// A credential may narrow a route's methods. The route's own
+		// allowlist is always checked separately, including for older grants.
+		if now.Before(credential.ExpiresAt) && (credential.Methods == nil || slices.Contains(credential.Methods, method)) {
 			allowed |= match
 		}
 	}
