@@ -116,8 +116,8 @@ func simulationRequest(raw []byte, prior int64, tokens map[string]string) (simul
 		return s, errors.New("use client 1..254 and session 0..4096")
 	case keys["credentialId"] && tokens[s.CredentialID] == "":
 		return s, errors.New("credentialId must exist in at least one policy")
-	case s.Agent != "browser" && s.Agent != "norma" && s.Agent != "artex" && s.Agent != "artex-assessment":
-		return s, errors.New("agent must be browser, norma, artex or artex-assessment")
+	case !slices.Contains([]string{"browser", "norma", "artex", "artex-assessment", "artex-framework", "artex-header"}, s.Agent):
+		return s, errors.New("agent must be browser, norma, artex, artex-assessment, artex-framework or artex-header")
 	case s.OriginStatus < 200 || s.OriginStatus > 599:
 		return s, errors.New("originStatus must be 200..599")
 	case len(s.Body) > 64<<10:
@@ -242,6 +242,11 @@ func (p *simulationPolicy) replay(ctx context.Context, at time.Time, s simulatio
 		r.Header.Set("User-Agent", "artex-enrich/1.0")
 	case "artex-assessment":
 		r.Header.Set("User-Agent", "ARTEX-Assessment/1.0")
+	case "artex-framework":
+		r.Header.Set("User-Agent", "ARTEX-Worker/synthetic")
+	case "artex-header":
+		r.Header.Set("User-Agent", "SyntheticBrowser/1")
+		r.Header.Set("X-Artex-Replay-Nonce", "synthetic")
 	default:
 		r.Header.Set("User-Agent", "SyntheticBrowser/1")
 	}

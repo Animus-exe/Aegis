@@ -34,6 +34,7 @@ type guard struct {
 	access           *accessTracker
 	scraping         *scrapeDetector
 	visitors         *visitorSigner
+	agentSessions    *agentSessions
 	violations       *violationTracker
 	now              func() time.Time
 	timeout          time.Duration
@@ -86,7 +87,10 @@ func newGuard(c *Config) (*guard, error) {
 	if g.scraping != nil {
 		g.visitors = g.scraping.visitors
 	}
-	if g.visitors == nil && (c.AI != nil && c.AI.SessionCookie || g.access.usesSessions() || g.limits.probeSessions.rows != nil) {
+	if c.AgentCanary != nil && c.AgentCanary.CooldownSeconds > 0 && c.Mode == "enforce" {
+		g.agentSessions = &agentSessions{limits: newClientTable[agentLimit](c.MaxTrackedClients)}
+	}
+	if g.visitors == nil && (g.agentSessions != nil || c.AI != nil && c.AI.SessionCookie || g.access.usesSessions() || g.limits.probeSessions.rows != nil) {
 		g.visitors = newVisitorSigner()
 	}
 	if c.Intelligence != nil {
@@ -254,7 +258,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	private := route != nil && route.Access == "private"
-	indicator := g.clientIndicator(r.Header)
+	indicator, artexBlocked := g.clientIndicator(r.Header)
 	var token string
 	if private {
 		token = accessToken(r.Header)
@@ -264,8 +268,10 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	// Credential challenges take precedence. A match only applies to this
-	// request and never creates a ban for unrelated users at the same IP.
+	// Private authorization stays independent of public session controls.
+	if !private && g.agentControl(w, r, path, artexBlocked, tracked) {
+		return
+	}
 	if indicator == "block" {
 		reject(http.StatusForbidden, "client_policy")
 		return

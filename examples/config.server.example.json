@@ -9,6 +9,7 @@
   "clientIndicators": {
     "artexAssessment": "block",
     "artexEnrich": "block",
+    "artexFramework": "block",
     "normaWebFetch": "block"
   },
   "probing": {

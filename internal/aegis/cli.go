@@ -24,7 +24,7 @@ import (
 	"aegis/examples"
 )
 
-const version = "0.21.0"
+const version = "0.22.0"
 const loopback = "127.0.0.1"
 const usage = `aegis — HTTP protection proxy
   aegis --init-autonomous --help                             Configure AI traffic protection for your site
@@ -43,6 +43,8 @@ const usage = `aegis — HTTP protection proxy
   aegis --dashboard-token <file>                             Generate a login token in a new 0600 file
   aegis --check-repo <absolute-directory> [source.sarif [server.sarif]]
                                                              Check local policies and optional relative SARIF reports
+  aegis --check-repo <absolute-directory> --server-sarif <server.sarif>
+                                                             Include deployed Windows update findings without a source report
   aegis --init <publicOrigin> <upstreamOrigin>                Print a public server configuration
   aegis --init-private <publicOrigin> <upstreamOrigin> <file> Print a private configuration and save a 7-day token
   aegis --init-strict <publicOrigin> <upstreamOrigin> <policy.json> [token-file]

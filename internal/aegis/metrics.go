@@ -119,7 +119,7 @@ func (c *counters) signalRoute(reason string, route *Route) {
 		c.events.record(reason, "signal", route)
 		if c.intelligence != nil {
 			switch reason {
-			case "reconnaissance_like", "access_probing", "mixed_violations", "scraping_like", "scraping_sustained", "scraping_verified", "scraping_resumed", "ai_paced", "ai_throttled", "ai_suspicious", "ai_likely_abuse", "ai_challenge", "sustained_pressure":
+			case "agent_canary", "artex_canary_match", "reconnaissance_like", "access_probing", "mixed_violations", "scraping_like", "scraping_sustained", "scraping_verified", "scraping_resumed", "ai_paced", "ai_throttled", "ai_suspicious", "ai_likely_abuse", "ai_challenge", "sustained_pressure":
 				c.intelligence.collector.note(c.intelligence.g.now(), route, reason, "signal")
 			}
 		}

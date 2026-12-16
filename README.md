@@ -8,12 +8,12 @@
   <a href="#how-protection-works">How it works</a> &nbsp;·&nbsp;
   <a href="#site-checks">Site checks</a> &nbsp;·&nbsp;
   <a href="#repository-layout">Repository</a> &nbsp;·&nbsp;
-  <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.21.0">Downloads ↗</a>
+  <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.22.0">Downloads ↗</a>
 </p>
 
 **Aegis is a reverse proxy for websites and APIs.** It runs as a single Go binary between Nginx and your application. Local rules check access, limit repeated requests and cap the work your app accepts. Optional AI reviews run in the background.
 
-**New in [0.21.0](https://github.com/Animus-exe/Aegis/releases/tag/v0.21.0)** · [HTTP/3 support for Nginx](deploy/README.md#http3-listeners) · [Private-only services](deploy/README.md#optional-private-only-startup-check) · [Read-only credentials](docs/OPERATIONS.md#limit-a-gateway-credential-by-http-method) · [Upgrade guide](deploy/README.md#upgrade-to-0210)
+**New in [0.22.0](https://github.com/Animus-exe/Aegis/releases/tag/v0.22.0)** · [ARTEX alerts and session cooldowns](#artex-alerts-and-session-cooldowns) · [Windows update checks](#windows-update-checks) · [Upgrade guide](deploy/README.md#upgrade-to-0220)
 
 [![Aegis dashboard showing live request volume, active restrictions, security warnings and AI call usage](docs/images/overview.png)](docs/images/overview.png)
 
@@ -30,8 +30,8 @@ Use a fresh host with systemd, sudo, Bash and an existing Nginx HTTPS site. Your
 Run as a regular user from a private directory. The first check verifies the [installer](install.sh). The installer then detects your CPU and verifies the matching Linux package.
 
 ```sh
-url=https://github.com/Animus-exe/Aegis/releases/download/v0.21.0
-sha=a641c9d9b7bb7892ca7ce2c72ac01fde353227634dda7bdf70636089a952c0ec
+url=https://github.com/Animus-exe/Aegis/releases/download/v0.22.0
+sha=a9118c3f2ebdb0137c621c52f3120fef6287cca8f1a71a1281966dc792bc353f
 curl -fsSL "$url/install.sh" -o aegis-install.sh &&
 echo "$sha  aegis-install.sh" | sha256sum -c - &&
 bash aegis-install.sh
@@ -48,14 +48,14 @@ To inspect the generated configuration before installation, run `bash aegis-inst
 
 | Linux package | Download |
 | --- | --- |
-| Intel or AMD · x86-64 | [aegis-0.21.0-linux-amd64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.21.0/aegis-0.21.0-linux-amd64.tar.gz) |
-| ARM · 64-bit | [aegis-0.21.0-linux-arm64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.21.0/aegis-0.21.0-linux-arm64.tar.gz) |
-| SHA-256 checksums | [SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/download/v0.21.0/SHA256SUMS) |
+| Intel or AMD · x86-64 | [aegis-0.22.0-linux-amd64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.22.0/aegis-0.22.0-linux-amd64.tar.gz) |
+| ARM · 64-bit | [aegis-0.22.0-linux-arm64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.22.0/aegis-0.22.0-linux-arm64.tar.gz) |
+| SHA-256 checksums | [SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/download/v0.22.0/SHA256SUMS) |
 
 With Git and Go 1.26.12 or later, build the same release locally and run the guided setup.
 
 ```sh
-git clone --depth 1 --branch v0.21.0 https://github.com/Animus-exe/Aegis.git
+git clone --depth 1 --branch v0.22.0 https://github.com/Animus-exe/Aegis.git
 cd Aegis && bash install.sh --from-source
 ```
 
@@ -145,13 +145,21 @@ Expand a decision to compare the model’s recommendation with the local evidenc
 
 ### Local protection
 
-New autonomous `--app-auth` configurations apply these controls even when no AI provider is connected.
+The guided installer enables these local controls even before you connect an AI provider.
 
 - **Access denials.** [Limit repeated 401 and 403 responses](docs/OPERATIONS.md#limit-repeated-access-denials) across distinct paths. Separate session and address limits help account for visitors on shared networks.
 - **Missing pages and bulk reads.** [Track missing paths per visitor](docs/OPERATIONS.md#tune-a-route-policy) and [pace repeated HTML reads by directory](docs/OPERATIONS.md#reading-limits). The installer’s `observe` choice applies only to AI actions.
 - **Session privacy.** [Prevent caching of personalized responses](docs/OPERATIONS.md#protect-application-sessions-from-caching) when Aegis sees application cookies, authorization headers or access denials.
 
-You can also [cap concurrent work across a group of routes](docs/OPERATIONS.md#tune-a-route-policy). Product labels are optional signals. Aegis can recognize self-reported ARTEX traffic, but a label cannot authenticate a client.
+You can also [cap concurrent work across a group of routes](docs/OPERATIONS.md#tune-a-route-policy).
+
+### ARTEX alerts and session cooldowns
+
+Aegis recognizes selected ARTEX family product labels and request header names. New guided installs block matching requests. Existing configurations observe the additional matches until you change `clientIndicators.artexFramework`. A match is a reason to review the request. It cannot establish who sent it.
+
+To enable a decoy, [reserve a path your site never serves](docs/OPERATIONS.md#reserved-paths-and-artex-alerts). Aegis returns a local 404 for that path. With a cooldown enabled, a decoy hit or blocked ARTEX indicator temporarily limits public requests carrying the same signed cookie. Other visitors sharing the address keep their own sessions. The dashboard flags both signals occurring in one session during the cooldown.
+
+[Compare policies offline](docs/simulation.md) before enabling the rule on an existing site.
 
 <details>
 <summary><strong>Session scope, call budgets and deployment limits</strong></summary>
@@ -171,6 +179,12 @@ You can also [cap concurrent work across a group of routes](docs/OPERATIONS.md#t
 Enable repository checks to inspect a read-only copy of the code you deploy. Aegis can also import existing SARIF reports from source and server scanners. The optional AI reviewer suggests what to investigate first. Your team verifies and applies fixes.
 
 [Enable repository checks and SARIF imports](docs/OPERATIONS.md#repository-checks) · [Configure the repository reviewer](docs/AGENTS-GUIDE.md#configure-the-roles)
+
+### Windows update checks
+
+For a Windows origin, the dashboard lists separate results for NemesIIS (CVE-2026-142748), IIS2Bleed (CVE-2026-145705) and the IIS access restriction bypass (CVE-2026-105519). Open **Repository → Check now** to refresh the report.
+
+[Import a host inventory or use the read-only Windows exporter](docs/OPERATIONS.md#windows-update-checks). Aegis marks missing patch information **Unverified**. Repository files alone cannot confirm that a server has installed an update or restarted.
 
 ## Repository layout
 

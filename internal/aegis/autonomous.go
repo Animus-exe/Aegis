@@ -16,6 +16,7 @@ const autonomousUsage = `aegis --init-autonomous --public https://SITE --upstrea
     [--key-file /etc/aegis/ai.key]               Read the credential at startup
     [--history /var/lib/aegis/history.json]      Keep aggregate incidents for 30 days
     [--instance edge-1] [--dashboard-token /absolute/token]
+    [--agent-canary /unused-path]               Reserve one unused path and apply a 30-second public session cooldown
     [--observe]                                Observe AI recommendations while local rules enforce
 
 --dashboard-file requires --dashboard-token. Connect a provider in the dashboard
@@ -28,6 +29,7 @@ Writes server JSON to stdout. No network calls. Use --check-server before starti
 
 type autonomousOptions struct {
 	endpoint, dashboard, history, instance, dashboardFile string
+	canaryPath                                            string
 }
 
 func initAutonomous(args []string, out io.Writer) error {
@@ -49,7 +51,7 @@ func initAutonomous(args []string, out io.Writer) error {
 		switch name {
 		case "--app-auth", "--observe":
 			continue
-		case "--public", "--upstream", "--provider", "--model", "--endpoint",
+		case "--public", "--upstream", "--provider", "--model", "--endpoint", "--agent-canary",
 			"--key-file", "--dashboard-file", "--history", "--instance", "--dashboard-token", "--policy", "--gateway-token":
 			if len(args) == 0 || strings.HasPrefix(args[0], "-") || strings.TrimSpace(args[0]) == "" || !utf8.ValidString(args[0]) {
 				return fmt.Errorf("missing or invalid value for %s", name)
@@ -93,6 +95,7 @@ func initAutonomous(args []string, out io.Writer) error {
 		level: "balanced", action: "throttle", keyFile: settings["--key-file"],
 		provider: settings["--provider"], model: settings["--model"],
 		autonomous: &autonomousOptions{
+			canaryPath:    settings["--agent-canary"],
 			dashboardFile: settings["--dashboard-file"],
 			endpoint:      settings["--endpoint"], dashboard: settings["--dashboard-token"],
 			instance: settings["--instance"], history: settings["--history"],
@@ -105,6 +108,9 @@ func initAutonomous(args []string, out io.Writer) error {
 }
 
 func (a *autonomousOptions) apply(cfg map[string]any) {
+	if a.canaryPath != "" {
+		cfg["agentCanary"] = AgentCanaryPolicy{Paths: []string{a.canaryPath}, CooldownSeconds: 30}
+	}
 	ai := cfg["ai"].(map[string]any)
 	if a.dashboardFile != "" {
 		delete(ai, "keyFile")

@@ -29,7 +29,7 @@ A successful provider preflight, a cached answer or an incident review alone can
 
 The generated profile enables a signed, 15-minute `__Host-aegis-visit` cookie. On an eligible public response, issuance disables shared caching. The proxy strips its own cookie before forwarding. The cookie grants no privileges. A valid returning session can be paced on the same route even when a later request is valid. With `allowAddressEnforcement` off, a visitor without that cookie gets an AI retry response only on an existing violation. Local IP, probe and capacity rules apply independently.
 
-Use `ai.routeIds` to restrict public traffic review to named public routes. Private-access reviews remain advisory. Aegis 0.21.0 enables local [reading limits](#reading-limits) by directory for new `--app-auth` profiles. A custom policy preserves its explicit route controls. For a dedicated reading route, see [reading limits](#reading-limits).
+Use `ai.routeIds` to restrict public traffic review to named public routes. Private-access reviews remain advisory. Aegis enables local [reading limits](#reading-limits) by directory for new `--app-auth` profiles. A custom policy preserves its explicit route controls. For a dedicated reading route, see [reading limits](#reading-limits).
 
 ## Tune a route policy
 
@@ -56,15 +56,46 @@ The server starter throttles repeated attempts to reach distinct missing paths. 
 * The visitor uses the same action, window and cooldown as `probing`. A local HTTP 429 carries the longest remaining delay in `Retry-After`. The address and visitor tables have separate `maxTrackedClients` capacities. Check `signals.probing_table_full` for missing history and `rejected.probing_cooldown` for refusals. Local method refusals count. Private authorization is independent.
 * Enabling this feature can issue the signed 15-minute `__Host-aegis-visit` cookie on successful public responses, even in observation mode. Issuance disables shared caching. Reserve that cookie name for Aegis. The proxy removes it in both directions even after tracking is disabled. The cookie grants no permissions.
 
-Aegis recognizes the leading User-Agent products `ARTEX-Assessment` and `artex-enrich` with a valid HTTP version token, plus the shared product `norma/0.4`. Each `clientIndicators` action accepts `block`, `observe` or `off`. A match affects only the current request. It cannot verify the client or grant access. Review any authorized assessment schedule before enabling a block.
+Aegis recognizes the leading User-Agent products `ARTEX-Assessment` and `artex-enrich` with a valid HTTP version token, plus the shared product `norma/0.4`. Each `clientIndicators` action accepts `block`, `observe` or `off`. By default each match affects only the current request. It cannot verify the client or grant access. Review any authorized assessment schedule before enabling a block.
 
 | Setting | Omitted field | New autonomous or Balanced | New server starter or Strong | Cautious |
 | --- | --- | --- | --- | --- |
 | `artexAssessment` | observe | block | block | observe |
 | `artexEnrich` | block | block | block | observe |
+| `artexFramework` | observe | block | block | observe |
 | `normaWebFetch` | observe | observe | block | observe |
 
 A blocked request returns HTTP 403 with `client_policy` in enforcement mode. Private credential checks take precedence. The dashboard and counters use fixed event codes such as `artex_assessment` and omit the raw header.
+
+### Reserved paths and ARTEX alerts
+
+Use Aegis 0.22.0 or newer for `artexFramework` and `agentCanary`. Validate the configuration with `--check-server` before restarting the service.
+
+The `artexFramework` setting uses selected product identifiers and the presence of two header names from [ThreatDefence’s WAF catalogue](https://github.com/ThreatDefence/agentic-attack-detections/blob/main/waf/signatures.yaml). Aegis checks whole product tokens where possible to reduce collisions. The dashboard distinguishes family labels (`artex_framework`) from header names (`artex_header`). It counts each signal at most once per request. Treat these as clues. Aegis neither downloads feeds at runtime nor bans reported addresses. Older configurations observe these additional matches until you set `clientIndicators.artexFramework` to `"block"`.
+
+[Thinkst’s experiment](https://blog.thinkst.com/2026/12/ask-artex-to-shut-itself-down.html) inspired a local decoy option. Choose a path that your application, crawlers and integrations never use. Aegis only reacts when a client requests the path. It does not publish links, instruct a visiting agent or collect its task. Merge these fields into the existing configuration, preserving your other settings.
+
+```json
+{
+  "clientIndicators": {
+    "artexAssessment": "block",
+    "artexEnrich": "block",
+    "artexFramework": "block",
+    "normaWebFetch": "observe"
+  },
+  "agentCanary": {
+    "paths": ["/.well-known/intent"],
+    "cooldownSeconds": 30
+  }
+}
+```
+
+For a new autonomous profile, adding `--agent-canary /.well-known/intent` to `--init-autonomous` reserves that path and sets a 30-second cooldown. Leave the flag out if the path is in use. The generator's `--observe` flag affects AI actions only.
+
+- **Reserved paths.** Up to 32 distinct, non-root paths of at most 256 bytes each. Omit queries and trailing slashes. Aegis uses its normalized, case-insensitive path key, ignores query strings and matches no child paths. A hit returns a local 404 even in observation mode. The origin receives no request. Check for conflicts with application pages behind broad public routes.
+- **Session limits.** With HTTPS and `mode: enforce`, a reserved hit or a blocked ARTEX indicator on a public request starts a 1–300 second cooldown. Omit the paths to use indicators alone. Omit the cooldown or set it to zero with paths to reserve them without session limits. Explicit cross-origin and speculative fetches do not start a limit. The shared Norma label alone never starts one.
+- **Scope.** Subsequent ordinary public requests carrying the same signed `__Host-aegis-visit` cookie receive 429 with `Retry-After`. Repeat hits do not extend the timer. The limit stays in that Aegis process and grants no access. It cannot follow clients that drop the cookie. Private authorization remains independent. If the table reaches `maxTrackedClients`, look for `agent_table_full`. There is no fallback IP ban.
+- **Review.** The dashboard summarizes retained signals from the last 15 minutes. `agent_canary` records the reserved hit. `artex_canary_match` appears once when a blocked ARTEX signal and a decoy hit share the same signed session in one cooldown. Neither proves client identity. These events omit raw paths, query strings, header values and cookies. Review separate proxy and application logging settings.
 
 ### Limit repeated access denials
 
@@ -170,6 +201,34 @@ Aegis inspects file permissions, selected JavaScript dependency metadata and Com
 
 Checks run at startup and every 15 minutes by default. Use **Repository → Check now** to refresh. Only complete reports update the comparison baseline. A complete report can still contain findings. For partial or unavailable results, inspect `issues` and verify permissions, size limits and report dates. Check the deployed system separately.
 
+### Windows update checks
+
+Each repository check lists three independent entries under **Windows, IIS and .NET updates** and in the CLI's `windowsUpdates` array. Source filenames such as `web.config` and `.aspx` offer deployment clues. The checks do not open those files or send probes to the site.
+
+| Advisory | Verify on each applicable host |
+| --- | --- |
+| [CVE-2026-142748](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-142748) · NemesIIS | Classic ASP.NET on .NET Framework. Verify the December 8, 2026 .NET Framework security update or a superseding fix. |
+| [CVE-2026-145705](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-145705) · IIS2Bleed | HTTP.sys. Verify the December 8 Windows cumulative update or a superseding fix. |
+| [CVE-2026-105519](https://msrc.microsoft.com/update-guide/vulnerability/CVE-2026-105519) · IIS access restrictions | Verify the December 10 out-of-band Windows update or a superseding fix. |
+
+[Microsoft’s deployment guidance](https://www.microsoft.com/en-us/msrc/blog/2026/12/customer-guidance-for-the-out-of-band-iis-security-update-cve-2026-105519/) explains which cumulative fixes apply, including Hotpatch considerations. The December 10 Windows update includes the December 8 Windows fixes. Install the .NET Framework update separately where applicable and verify a full server restart.
+
+1. Use a trusted server inventory for the deployed host. Alternatively, after the normal Windows Update inventory refresh, run the [read-only exporter](../deploy/export-windows-updates.ps1) on that host. Use an existing private output directory.
+
+   ```powershell
+   .\deploy\export-windows-updates.ps1 -OutputPath C:\Reports\windows.sarif
+   ```
+
+2. Put the report in a protected, checkout-relative location outside the web root, such as `/srv/site/reports/windows.sarif`. Keep it out of version control. Set `dashboard.repository.serverSarifFile` to `reports/windows.sarif` for scheduled checks. For a one-off check, run the following command.
+
+   ```sh
+   aegis --check-repo /srv/site --server-sarif reports/windows.sarif
+   ```
+
+3. Review the per-CVE results and verify the host and report date. The exporter reads [cached Windows Update data](https://learn.microsoft.com/en-us/windows/win32/api/wuapi/nf-wuapi-iupdatesearcher-get_online) and reports only outstanding updates or pending restarts that carry a matching CVE ID. It downloads and installs nothing. An empty inventory, missing metadata or source-only report leaves the affected entries **Unverified**. Refresh the file separately from Aegis's scheduled checks.
+
+Aegis accepts SARIF 2.1.0 server results with an exact CVE ID in `ruleId` or `properties.cve`. A finding takes precedence over an explicit `kind: pass` or `kind: notApplicable`. A true `properties.restartRequired` flags a pending restart. Suppressed and absent results supply no assurance. A pass or N/A is the reporting tool's assessment of that host. Partial checks, files older than 24 hours or more than five minutes in the future, and stale server invocation timestamps cannot establish a pass. Check each host separately.
+
 ## Provider settings and data
 
 ### Dashboard-managed credentials
@@ -227,7 +286,7 @@ The offline check validates configuration and local credentials. Check repositor
 
 ## Protect application sessions from caching
 
-New configurations generated by Aegis 0.21.0 enable `"noStoreAppSessions": true`. On public routes, Aegis sets `Cache-Control: private, no-store` when it forwards an application cookie or `Authorization`, when the app sets a cookie, or when the app responds with 401 or 403. It removes `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Surrogate-Control` and `X-Accel-Expires` on these responses. Aegis still passes the app's cookies, authentication challenges and status codes through.
+New configurations generated by Aegis 0.21.0 or newer enable `"noStoreAppSessions": true`. On public routes, Aegis sets `Cache-Control: private, no-store` when it forwards an application cookie or `Authorization`, when the app sets a cookie, or when the app responds with 401 or 403. It removes `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control`, `Surrogate-Control` and `X-Accel-Expires` on these responses. Aegis still passes the app's cookies, authentication challenges and status codes through.
 
 Add this top-level setting to an existing server configuration to opt in. Omitting it or setting it to `false` preserves previous public-route behavior. Private routes and newly issued Aegis visitor cookies always receive storage protection. A returning Aegis visitor cookie alone leaves normal public caching in place.
 

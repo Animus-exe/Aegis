@@ -8,6 +8,8 @@ Visitor → Nginx (HTTPS) → Aegis (127.0.0.1:8787) → application (127.0.0.1:
 
 Keep both backend ports private, including on IPv6. Use this layout only where local processes are trusted. Any process that can reach the proxy on loopback can supply the client address. The example assumes visitors connect directly to Nginx. If you use a CDN or load balancer, configure Nginx to trust client addresses only from that upstream network first.
 
+Both Linux packages include a [read-only Windows update exporter](../docs/OPERATIONS.md#windows-update-checks) under `deploy/`. For a Windows origin, copy the script to that host and run it there.
+
 ## Guided installation
 
 For an application that already enforces login and user permissions, follow [Install](../README.md#install). The [guided installer](../install.sh) is for a fresh Linux system with Bash, curl, tar, sha256sum, sudo, systemd, Nginx and the standard user management utilities. It checks the selected package, asks for your site and preferred AI action, and installs the service and dashboard. It leaves your Nginx configuration in place.
@@ -47,7 +49,7 @@ sudo install -d -m 0750 -o root -g aegis /etc/aegis
 
 Fresh guided installs use this mode automatically. For terminal-based setup, add `--file-key` to the installer. That option keeps credentials under server control and supports compatible endpoints. The dashboard shows the active provider but cannot change file-managed keys.
 
-For an existing installation, [back up the installed binary and configuration and upgrade Aegis](#upgrade-to-0210). Keep the previous key file protected for rollback. The fresh installer refuses to overwrite existing deployments.
+For an existing installation, [back up the installed binary and configuration and upgrade Aegis](#upgrade-to-0220). Keep the previous key file protected for rollback. The fresh installer refuses to overwrite existing deployments.
 
 1. Enable the [private dashboard](../docs/OPERATIONS.md#dashboard) with a dedicated generated token. Keep the dashboard off public routes. Anyone with dashboard access can replace or disconnect the provider in this mode.
 2. In the existing `ai` object, keep the action, budgets, route selection and review flags. Remove `keyFile`, `provider`, `model`, `endpoint`, `incidentModel` and `repositoryModel` if present. Add `"dashboardFile": "/var/lib/aegis/provider.json"`. Use a new file path outside the site and repository. Each process needs its own file.
@@ -91,7 +93,7 @@ Enter a model ID supported by your account. Use only an inference service you tr
 
 ### Existing application login
 
-Choose this when the application already authenticates and authorizes users. The generated public route permits GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS across the site. Local rate, probe and protected-path controls still apply. Review this scope before exposing traffic. Aegis 0.21.0 also enables [access denial limits](../docs/OPERATIONS.md#limit-repeated-access-denials) and [reading limits by directory](../docs/OPERATIONS.md#reading-limits) on new application profiles. Check the effect on shared networks, API calls and legitimate bulk readers before rollout.
+Choose this when the application already authenticates and authorizes users. The generated public route permits GET, HEAD, POST, PUT, PATCH, DELETE and OPTIONS across the site. Local rate, probe and protected-path controls still apply. Review this scope before exposing traffic. Aegis also enables [access denial limits](../docs/OPERATIONS.md#limit-repeated-access-denials) and [reading limits by directory](../docs/OPERATIONS.md#reading-limits) on new application profiles. Check the effect on shared networks, API calls and legitimate bulk readers before rollout.
 
 ```sh
 /opt/aegis/aegis --init-autonomous \
@@ -264,15 +266,17 @@ These checks cover the configured access policy for clients whose requests pass 
 - Review `aegis_metrics` for unexpected refusals and upstream failures. Confirm history sync, budget and [traffic review status](../docs/OPERATIONS.md#verify-autonomous-protection). Keep the dashboard off public routes.
 - If you staged with `--observe`, use the [promotion steps](../docs/OPERATIONS.md#verify-autonomous-protection) once normal user journeys and proposed decisions look correct.
 
-## Upgrade to 0.21.0
+## Upgrade to 0.22.0
 
 The guided installer is for new installations. On an existing host, keep the current configuration and make a protected [rollback copy](#change-or-roll-back) of the binary, configuration, service overrides, Nginx files and incident history.
 
-1. Download the [Linux archive for your CPU and SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/tag/v0.21.0). In a new directory containing just those two files, run `sha256sum --check --ignore-missing SHA256SUMS`. Confirm the archive name and an `OK` result before extraction.
+1. Download the [Linux archive for your CPU and SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/tag/v0.22.0). In a new directory containing just those two files, run `sha256sum --check --ignore-missing SHA256SUMS`. Confirm the archive name and an `OK` result before extraction.
 2. Run the extracted binary with `--version` and validate the existing configuration with `--check-server` as the service user. Install the verified binary at your current path. Keep the existing service account and credentials. For a coordinated deployment, upgrade all incident history readers and writers before enabling new rules.
-3. Review the [client indicator settings](../docs/OPERATIONS.md#tune-a-route-policy). Aegis recognizes more versions of `artex-enrich` and reserves the `__Host-aegis-visit` cookie in both directions even with tracking disabled. Check that your app uses a different cookie name.
-4. Existing configurations retain their route settings. Review [access denial limits](../docs/OPERATIONS.md#limit-repeated-access-denials), [reading limits](../docs/OPERATIONS.md#reading-limits) and [session caching](../docs/OPERATIONS.md#protect-application-sessions-from-caching) before opting in. If the site already serves HTTP/3, install the new [HTTP/3 location](#http3-listeners) from the archive and review local customizations before switching includes.
+3. Existing configurations observe the new [ARTEX framework signals](../docs/OPERATIONS.md#reserved-paths-and-artex-alerts). Review the protection log and any authorized assessments before setting `clientIndicators.artexFramework` to `block`. Decoy paths and cooldowns are opt-in. Reserve the `__Host-aegis-visit` cookie name for Aegis.
+4. If you operate a Windows origin, [configure a fresh server report](../docs/OPERATIONS.md#windows-update-checks). The scheduled repository check reads a local file. Refresh the inventory separately on each Windows host.
 5. Validate the installed files, restart the service during a maintenance window and [verify the cutover](#verify-the-cutover). If you enable [private-only startup](#optional-private-only-startup-check), keep the systemd override with the matching binary.
+
+If you are coming from a release before 0.21.0, review the [HTTP/3 include](#http3-listeners), [access denial limits](../docs/OPERATIONS.md#limit-repeated-access-denials) and [session caching](../docs/OPERATIONS.md#protect-application-sessions-from-caching). Keep a compatible configuration for rollback. Older binaries reject fields introduced in 0.22.0.
 
 ## Change or roll back
 

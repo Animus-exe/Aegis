@@ -48,7 +48,7 @@ Use synthetic data only. Keep logs, actual client addresses, cookies, payment da
 | `client` | Synthetic address number from 1 to 254. Defaults to 1. Reuse a number to share IP budgets. |
 | `session` | Browser cookie store from 1 to 4,096. Omit or set to 0 to discard cookies. Use separate sessions with the same client to model shared addresses. |
 | `credentialId` | Credential ID present in at least one policy. Omit for anonymous requests. Each policy checks its route grants, the credential's optional `methods` list and expiry at the simulated time. |
-| `agent` | Fixed client profile. Choose `browser` (default), `norma`, `artex` (enrichment) or `artex-assessment` to exercise client indicator rules. |
+| `agent` | Fixed client profile. Choose `browser` (default), `norma`, `artex` (enrichment) or `artex-assessment`. Use `artex-framework` for a product label or `artex-header` for a header name. Both exercise the `artexFramework` setting offline. |
 | `body` | Optional synthetic JSON value, up to 64 KiB. For an object contract, use a JSON object directly. |
 | `contentType` | Defaults to `application/json` when a body is present. Use `text/plain` to check a media type mismatch. |
 | `originStatus` | Integer HTTP status from 200 to 599 for the simulated origin. Defaults to 200. Use 401 or 403 to test `accessProbing` on a public prefix and 404 or 405 to test `probing`. |

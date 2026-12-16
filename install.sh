@@ -4,7 +4,7 @@ set -euo pipefail
 set +x
 umask 077
 
-version=0.21.0
+version=0.22.0
 base_url="https://github.com/Animus-exe/Aegis/releases/download/v$version"
 source_build=false
 preview=false
@@ -66,10 +66,10 @@ else
     case $(uname -m) in
         x86_64|amd64)
             arch=amd64
-            digest=07474eef002d2af82eb0a62f4d2b8ac0038ab448b8c69715b647dc90baae30ef ;;
+            digest=6945b89f717e4dbe1b12215c8a89d9cb0c5a98866802acb5525f25379df2fa9d ;;
         aarch64|arm64)
             arch=arm64
-            digest=5f081ab8a24b9e32c732f4844d8ec126391deb2d20bb716c6d608f8399d5884f ;;
+            digest=7dfb785a098ad6606064ef2cf65b1b759f6c41bbf8175fd3877a596b7960eb47 ;;
         *) die 'Available Linux downloads support x86-64 and ARM64.' ;;
     esac
     package="aegis-$version-linux-$arch"
@@ -180,7 +180,7 @@ Aegis is running on 127.0.0.1:8787. Your public traffic has not changed.
 3. Run sudo nginx -t && sudo systemctl reload nginx and verify your site over HTTPS.
 
 Dashboard access requires /etc/aegis/dashboard.token and an SSH tunnel to 127.0.0.1:8788.
-Cutover and rollback guide: https://github.com/Animus-exe/Aegis/blob/v0.21.0/deploy/README.md#connect-nginx
+Cutover and rollback guide: https://github.com/Animus-exe/Aegis/blob/v0.22.0/deploy/README.md#connect-nginx
 NEXT
 if ! "$file_key"; then
     cat <<'AI'

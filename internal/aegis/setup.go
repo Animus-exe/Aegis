@@ -56,7 +56,7 @@ func setup(args []string, in io.Reader, out, prompts io.Writer) error {
 	var err error
 	opts.level, err = ask(scope+`All levels enforce protected paths, access rules and rate limits.
   cautious    Observe client indicators and probes. Allow larger bursts.
-  balanced    Block ARTEX assessment and enrichment labels and throttle repeated probes.
+  balanced    Block ARTEX labels and framework headers and throttle repeated probes.
   strong      Also block the shared Norma marker and tighten limits.
 Shared networks and fast readers are more likely to be throttled at stronger levels.
 Protection level [balanced] > `, "balanced")
@@ -206,7 +206,7 @@ func (o setupOptions) apply(cfg map[string]any, customRoutes bool) error {
 		cfg["anonymousChallenges"] = o.challenges
 	}
 	rate := Rate{90, 15}
-	indicators := ClientIndicatorPolicy{ARTEXEnrich: "block", ARTEXAssessment: "block", NormaWebFetch: "observe"}
+	indicators := ClientIndicatorPolicy{ARTEXEnrich: "block", ARTEXAssessment: "block", ARTEXFramework: "block", NormaWebFetch: "observe"}
 	probes := ProbePolicy{"throttle", 16, 30, 30}
 	reads := ScrapePolicy{
 		Graduated: true, Adaptive: true,
@@ -217,7 +217,7 @@ func (o setupOptions) apply(cfg map[string]any, customRoutes bool) error {
 	switch o.level {
 	case "cautious":
 		rate = Rate{120, 20}
-		indicators.ARTEXEnrich, indicators.ARTEXAssessment = "observe", "observe"
+		indicators.ARTEXEnrich, indicators.ARTEXAssessment, indicators.ARTEXFramework = "observe", "observe", "observe"
 		probes.Action, reads.Action = "observe", "observe"
 	case "strong":
 		rate = Rate{60, 10}

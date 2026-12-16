@@ -89,13 +89,15 @@ func (i *incident) priority() (string, string) {
 		return "low", "operator_false_positive"
 	case i.Codes["database_exposure"] > 0 || i.Codes["upstream_failed"] > 0 || i.Codes["upstream_timeout"] > 0:
 		return "high", "critical_policy_or_origin"
+	case i.Codes["artex_canary_match"] > 0:
+		return "high", "corroborated"
 	case e.PriorConfirmed > e.PriorFalsePositives:
 		return "high", "previously_confirmed"
 	case e.Instances > 1 && (e.AccessDenials > 0 || e.Pressure > 0) || e.BaselineAlerts > 0 && e.Mitigations > 0:
 		return "high", "corroborated"
 	case e.PriorFalsePositives >= 2 && e.PriorConfirmed == 0:
 		return "low", "prior_false_positives"
-	case e.Events >= 3 || e.BaselineAlerts > 0 || e.AccessDenials > 0:
+	case i.Codes["agent_canary"] > 0 || e.Events >= 3 || e.BaselineAlerts > 0 || e.AccessDenials > 0:
 		return "medium", "review_evidence"
 	default:
 		return "low", "monitor"

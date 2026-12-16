@@ -187,6 +187,11 @@ td.detail { white-space: normal; text-align: left; background: #f6f9f5; color: v
 #repo-notice, #repo-coverage { margin-top: 13px; overflow-wrap: anywhere; font-size: .83rem; line-height: 1.7 }
 #repo-notice { color: var(--ink) }
 #repo-schedule { font-size: .74rem; margin-top: 7px }
+#repo-windows { margin-top: 15px; padding: 12px 15px; border: 1px solid var(--line); border-radius: 8px; font-size: .83rem; overflow-wrap: anywhere }
+#repo-windows summary { cursor: pointer; font-weight: 600; line-height: 1.6 }
+#repo-windows p { margin-top: 7px; line-height: 1.6 }
+#repo-windows-list > div { padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--line) }
+#repo-windows-list .badge { margin-right: 8px; margin-bottom: 4px }
 #repo-issues { margin: 14px 0 0; padding: 12px 15px 12px 31px; border-radius: 7px; background: #fff6e5; color: #805b22; font-size: .82rem; overflow-wrap: anywhere }
 #repo-ai { margin-top: 18px; padding: 15px 17px; border: 1px solid var(--line); border-radius: 8px; font-size: .83rem; overflow-wrap: anywhere }
 #repo-ai.reviewed { border-color: #cce1d2; background: #f5faf4 }

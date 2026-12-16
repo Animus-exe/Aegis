@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 	"unicode/utf8"
 )
 
@@ -114,6 +115,7 @@ func inspectRepository(ctx context.Context, cfg *RepositoryConfig) repositorySta
 		return unavailable
 	}
 	s.permissions(".", actual)
+	s.WindowsUpdates = windowsUpdateChecks()
 	// Explicit reports share the same size, run and result limits. Read
 	// both before optional lockfiles so one failure does not hide the other.
 	var budget sarifBudget
@@ -197,6 +199,7 @@ func (s *repoInspection) walk(dir string, depth int, expected fs.FileInfo) {
 				s.walk(name, depth+1, info)
 			case info.Mode().IsRegular():
 				s.FilesChecked++
+				s.windowsFileHint(base)
 				s.permissions(name, info)
 				switch base {
 				case "package.json":
@@ -324,11 +327,15 @@ type sarifBudget struct {
 
 type sarifRun struct {
 	Results     json.RawMessage
-	Invocations []struct{ ExecutionSuccessful *bool }
+	Invocations []struct {
+		ExecutionSuccessful *bool
+		EndTimeUTC          string
+	}
 }
 
 type sarifResult struct {
 	RuleID, Level, Kind, BaselineState string
+	Properties                         json.RawMessage
 	Suppressions                       []struct{ Status string }
 	Locations                          json.RawMessage
 }
@@ -385,6 +392,7 @@ func (s *repoInspection) sarif(name string, server bool, budget *sarifBudget) {
 		return
 	}
 	before := budget.runs
+	now := time.Now().UTC()
 	ok := repoArray(report.Runs, func(run sarifRun) bool {
 		budget.runs++
 		if budget.runs > 100 || s.cancelled() {
@@ -393,6 +401,13 @@ func (s *repoInspection) sarif(name string, server bool, budget *sarifBudget) {
 		for _, inv := range run.Invocations {
 			if inv.ExecutionSuccessful != nil && !*inv.ExecutionSuccessful {
 				s.issue(label + " analysis did not finish successfully.")
+			}
+			// Copying an old inventory can give it a new file timestamp.
+			if server && inv.EndTimeUTC != "" {
+				ended, err := time.Parse(time.RFC3339Nano, inv.EndTimeUTC)
+				if err != nil || now.Sub(ended) > 24*time.Hour || ended.After(now.Add(5*time.Minute)) {
+					s.issue("Check the server SARIF analysis time. Refresh the deployed host inventory.")
+				}
 			}
 		}
 		return repoArray(run.Results, func(r sarifResult) bool {
@@ -421,13 +436,23 @@ func (s *repoInspection) result(r sarifResult, server bool) {
 		s.issue("Some SARIF results were incomplete.")
 		return
 	}
-	if r.BaselineState == "absent" || r.Kind == "pass" || r.Kind == "notApplicable" {
+	if r.BaselineState == "absent" {
 		return
 	}
 	for _, suppression := range r.Suppressions {
 		if suppression.Status != "rejected" {
 			return
 		}
+	}
+	var update *windowsUpdateCheck
+	if server {
+		update = s.windowsResult(&r)
+	}
+	if r.Kind == "pass" || r.Kind == "notApplicable" {
+		return
+	}
+	if update != nil {
+		r.RuleID = update.CVE
 	}
 	f := repoFinding{Source: "sarif", Severity: "medium", Rule: r.RuleID, Advice: "Review this finding in the local analysis report and verify the recommended change."}
 	if server {
@@ -446,6 +471,12 @@ func (s *repoInspection) result(r sarifResult, server bool) {
 		f.Severity = "low"
 	default:
 		s.issue("Some SARIF severity levels were unrecognized.")
+	}
+	if update != nil {
+		f.Advice = update.Advice
+		if r.Kind == "" || r.Kind == "fail" {
+			f.Severity = "high"
+		}
 	}
 	if len(r.Locations) != 0 {
 		d := json.NewDecoder(bytes.NewReader(r.Locations))

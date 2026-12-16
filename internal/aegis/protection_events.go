@@ -40,6 +40,10 @@ type protectionJournal struct {
 func protectionSeverity(code, action string) string {
 	if action == "signal" {
 		switch code {
+		case "agent_canary", "artex_canary_match":
+			return "high"
+		case "agent_session_limited", "agent_table_full", "artex_framework", "artex_header":
+			return "medium"
 		case "reconnaissance_like", "access_probing", "mixed_violations", "artex_enrich", "artex_assessment", "sustained_pressure",
 			"probing_table_full", "access_probing_table_full", "scraping_table_full", "violation_table_full",
 			"scraping_like", "scraping_sustained", "scraping_blocked", "scraping_paced",
@@ -62,7 +66,7 @@ func protectionSeverity(code, action string) string {
 	switch code {
 	case "upstream_failed", "upstream_timeout", "database_exposure":
 		return "high"
-	case "authentication_required", "protected_path", "client_policy", "method_not_allowed",
+	case "authentication_required", "protected_path", "client_policy", "agent_cooldown", "method_not_allowed",
 		"invalid_host", "invalid_client", "invalid_target", "invalid_body", "body_too_large",
 		"contract_path", "contract_query", "contract_body", "contract_media",
 		"client_rate", "site_rate", "capacity", "route_capacity", "route_group_capacity", "route_client_rate",

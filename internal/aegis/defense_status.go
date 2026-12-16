@@ -34,7 +34,7 @@ func assessDefense(now time.Time, repo *repositoryStatus, events protectionEvent
 	if repo != nil && repo.State != "pending" && repo.State != "" {
 		s.High, s.Findings = repo.High, repo.Total
 		s.Coverage = "partial"
-		if repo.State == "complete" && len(repo.Issues) == 0 {
+		if repo.State == "complete" && len(repo.Issues) == 0 && !repo.WindowsUnverified {
 			s.Coverage = "complete"
 		}
 		switch {
@@ -87,7 +87,7 @@ func assessDefense(now time.Time, repo *repositoryStatus, events protectionEvent
 			switch e.Code {
 			case "sustained_pressure":
 				s.SustainedPressure = true
-			case "reconnaissance_like", "access_probing", "mixed_violations":
+			case "reconnaissance_like", "access_probing", "mixed_violations", "agent_canary", "artex_canary_match":
 				suspicious = true
 			}
 		}

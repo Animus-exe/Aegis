@@ -42,6 +42,7 @@ type Config struct {
 	TimeoutMs           int                   `json:"timeoutMs"`
 	Probing             ProbePolicy           `json:"probing"`
 	ClientIndicators    ClientIndicatorPolicy `json:"clientIndicators"`
+	AgentCanary         *AgentCanaryPolicy    `json:"agentCanary,omitempty"`
 	Credentials         []Credential          `json:"credentials,omitempty"`
 	Routes              []Route               `json:"routes,omitempty"`
 	BudgetGroups        []BudgetGroup         `json:"budgetGroups,omitempty"`
@@ -55,13 +56,14 @@ type Config struct {
 type ClientIndicatorPolicy struct {
 	ARTEXAssessment string `json:"artexAssessment"`
 	ARTEXEnrich     string `json:"artexEnrich"`
+	ARTEXFramework  string `json:"artexFramework"`
 	NormaWebFetch   string `json:"normaWebFetch"`
 }
 
 func defaultClientIndicators() ClientIndicatorPolicy {
 	// Keep authorized assessments and shared WebFetch clients observable on
 	// existing sites. New starter policies explicitly choose enforcement.
-	return ClientIndicatorPolicy{ARTEXEnrich: "block", ARTEXAssessment: "observe", NormaWebFetch: "observe"}
+	return ClientIndicatorPolicy{ARTEXEnrich: "block", ARTEXAssessment: "observe", ARTEXFramework: "observe", NormaWebFetch: "observe"}
 }
 
 func (p *ClientIndicatorPolicy) UnmarshalJSON(data []byte) error {
@@ -69,7 +71,7 @@ func (p *ClientIndicatorPolicy) UnmarshalJSON(data []byte) error {
 	if _, err := decodeObject(data, p); err != nil {
 		return err
 	}
-	for _, action := range []string{p.ARTEXEnrich, p.ARTEXAssessment, p.NormaWebFetch} {
+	for _, action := range []string{p.ARTEXEnrich, p.ARTEXAssessment, p.ARTEXFramework, p.NormaWebFetch} {
 		if action != "observe" && action != "block" && action != "off" {
 			return errors.New("client indicator actions must be observe, block or off")
 		}
@@ -249,6 +251,9 @@ func parseConfig(data []byte) (*Config, error) {
 		return nil, err
 	}
 	if err := c.compileRoutes(); err != nil {
+		return nil, err
+	}
+	if err := c.compileAgentCanary(); err != nil {
 		return nil, err
 	}
 	if c.AnonymousChallenges && !c.challengeAvailable() {

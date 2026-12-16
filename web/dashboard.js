@@ -10,6 +10,13 @@
   const signalLabels = {
     access_probing: "Local · Access denied across multiple paths",
     artex_assessment: "Local · ARTEX assessment label",
+    artex_enrich: "Local · ARTEX enrichment label",
+    artex_framework: "Local · ARTEX family label",
+    artex_header: "Local · ARTEX header name",
+    artex_canary_match: "Local · ARTEX and decoy in one session",
+    agent_canary: "Local · Reserved decoy requested",
+    agent_session_limited: "Local · Agent session cooldown started",
+    agent_table_full: "Local · Agent session table full",
     access_cooldown: "Local · Access denial cooldown",
     access_probing_table_full: "Local · Access denial tracking at capacity",
     database_exposure: "Local · Public database-backed request blocked",
@@ -474,10 +481,40 @@
     panel.append(element("small", "The model selects a category from finding counts. Aegis supplies the guidance. Verify it against your deployment."));
   }
 
+  function windowsUpdates(checks = [], unverified = false) {
+    const panel = byID("repo-windows");
+    const list = byID("repo-windows-list");
+    panel.hidden = !checks.length;
+    list.replaceChildren();
+    const labels = {
+      unknown: "Unverified", reported: "Reported", restart_required: "Restart pending",
+      review: "Review report", pass_reported: "Pass reported", not_applicable_reported: "N/A reported"
+    };
+    const urgent = checks.filter(c => ["reported", "restart_required", "review"].includes(c.status)).length;
+    const unknown = checks.filter(c => c.status === "unknown").length;
+    const title = ["Windows, IIS and .NET updates"];
+    if (urgent) title.push(urgent + (urgent === 1 ? " needs review" : " need review"));
+    if (unknown) title.push(unknown + " unverified");
+    put("repo-windows-title", checks.length ? title.join(" · ") : "");
+    if (!checks.length || urgent || unverified) {
+      panel.open = !!checks.length;
+    }
+    for (const c of checks) {
+      const item = element("div");
+      const tone = ["reported", "restart_required"].includes(c.status) ? "alert" : c.status === "review" ? "warn" : "";
+      item.append(element("span", labels[c.status] || labels.unknown, "badge " + tone),
+        element("strong", c.cve + " · " + c.component));
+      if (c.hint) item.append(element("p", c.hint));
+      item.append(element("p", c.advice));
+      list.append(item);
+    }
+  }
+
   function clearRepository() {
     repo = undefined;
     repoPage = retryAt = 0;
     repositoryReview();
+    windowsUpdates();
     checkButton.hidden = true;
     checkButton.disabled = true;
     byID("repo-state").className = "badge";
@@ -532,6 +569,7 @@
         " of " + number(data.total) + " findings."));
     }
     byID("repo-issues").replaceChildren(...issues);
+    windowsUpdates(data.windowsUpdates, data.windowsUnverified);
     const results = data.state === "complete" || data.state === "partial";
     if (!results) {
       put("repo-coverage", data.state === "pending" ? "Waiting for the first check." :
@@ -558,6 +596,11 @@
   }
 
   const eventLabels = {
+    agent_canary: "Reserved decoy requested", agent_cooldown: "Agent session cooldown",
+    agent_session_limited: "Session cooldown started", agent_table_full: "Session tracking at capacity",
+    artex_assessment: "ARTEX assessment label", artex_enrich: "ARTEX enrichment label",
+    artex_framework: "ARTEX family label", artex_header: "ARTEX header name",
+    artex_canary_match: "ARTEX and decoy in one session",
     authentication_required: "Private access denied", protected_path: "Protected path requested",
     method_not_allowed: "Method not allowed", route_not_found: "Unlisted route requested",
     invalid_target: "Invalid request target", invalid_host: "Unexpected request host",
@@ -585,6 +628,14 @@
   };
   const eventTitle = code => eventLabels[code] || readable(code);
   const eventNotes = {
+    agent_canary: "A reserved path returned a local 404. Check for legitimate links and crawlers before attributing this request to an agent.",
+    agent_session_limited: "Aegis temporarily limits public requests carrying this signed visitor cookie. Other visitors sharing the address keep their own access.",
+    agent_cooldown: "A signed visitor returned during a local cooldown. This request does not extend the timer.",
+    agent_table_full: "The triggering request stopped locally. Aegis could not retain another session cooldown.",
+    artex_enrich: "A client used an ARTEX enrichment label. This is a self-reported product name. Confirm the activity independently.",
+    artex_framework: "A product label matches an ARTEX family client. Check authorized work before changing policy.",
+    artex_header: "A request contained a header name associated with ARTEX. Aegis records no header values in this event.",
+    artex_canary_match: "A reserved path and a blocked ARTEX indicator occurred in the same signed session during one cooldown. Check for authorized activity. These signals cannot prove identity.",
     access_probing: "The application returned 401 or 403 on several distinct paths on one route. Check for expired sessions and shared addresses before tightening the limit.",
     artex_assessment: "The client identified itself as an ARTEX assessment. Anyone can send this label. Check your authorized testing schedule before changing the policy.",
     database_exposure: "Aegis blocked a public request to a database-backed HTTP route before it reached the site. Set access to private and require credentials for restricted data. Set allowPublicData to true only for data intended for public access.",
@@ -735,6 +786,23 @@
       (r.changes?.newHigh ? number(r.changes.newHigh) + " new since the previous complete check. " : "") +
       "Review the latest source and server checks and confirm each finding against the deployment.", "repository", "Investigate findings");
     const defense = data.defense;
+    if (r?.windowsUnverified) {
+      add("medium", "Windows update status unverified",
+        "The checkout or server report suggests Windows components. Confirm the deployed platform and refresh the host inventory.",
+        "repository", "Review Windows updates");
+    }
+    const localEvents = (data.protectionEvents?.entries || []).filter(e =>
+      e.action === "signal" && Date.parse(e.at) >= Date.parse(data.now) - 15 * 60000);
+    const decoys = localEvents.filter(e => e.code === "agent_canary").length;
+    const artex = localEvents.filter(e => ["artex_assessment", "artex_enrich", "artex_framework", "artex_header"].includes(e.code)).length;
+    if (localEvents.some(e => e.code === "artex_canary_match")) add("high", "ARTEX and decoy in one session",
+      eventNotes.artex_canary_match, "protection-log", "Inspect session matches", {search: "artex_canary_match", window: "15", source: "local"});
+    if (decoys) add("high", "Reserved decoy activity",
+      number(decoys) + (decoys === 1 ? " decoy hit" : " decoy hits") + " in the retained 15-minute window. Check for unexpected automation or accidental links.",
+      "protection-log", "Inspect decoy hits", {search: "agent_canary", window: "15", source: "local"});
+    if (artex) add("medium", "Self-reported ARTEX activity",
+      number(artex) + (artex === 1 ? " signal" : " signals") + " in the retained 15-minute window. Review authorized assessments before changing policy.",
+      "protection-log", "Review ARTEX signals", {search: "artex", window: "15", source: "local"});
     if (Number.isSafeInteger(defense?.databaseExposures) && defense.databaseExposures > 0)
       add("high", "Public access blocked on a database-backed route", eventNotes.database_exposure,
         "protection-log", "Review blocked requests", {search: "database_exposure", window: "15"});
@@ -759,9 +827,8 @@
       "New reviews are limited until the UTC daily budget resets. Local protections continue to operate.", "reviews", "Review AI usage");
     if (m.upstreamFailures) add("medium", "Origin failures recorded",
       number(m.upstreamFailures) + " upstream failures since startup. Check application health and correlate with recent protection events.", "protection-log", "Inspect protection log");
-    const recentSignals = (data.protectionEvents?.entries || []).filter(e =>
-      ["reconnaissance_like", "access_probing", "mixed_violations"].includes(e.code) &&
-      Date.parse(e.at) >= Date.parse(data.now) - 15 * 60000);
+    const recentSignals = localEvents.filter(e =>
+      ["reconnaissance_like", "access_probing", "mixed_violations"].includes(e.code));
     if (recentSignals.length) add("medium", "Recent probing or input violations",
       number(recentSignals.length) + " detection signals in the retained 15-minute window. Correlate the rule evidence with nearby events and traffic before changing policy.",
       "protection-log", "Investigate detection signals", {action: "signal", window: "15", source: "local"});

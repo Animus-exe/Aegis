@@ -64,23 +64,25 @@ type repoFinding struct {
 }
 
 type repositoryStatus struct {
-	Changes        *repositoryChanges `json:"changes,omitempty"`
-	State          string             `json:"state"`
-	Running        bool               `json:"running"`
-	CheckedAt      *time.Time         `json:"checkedAt,omitempty"`
-	NextCheck      *time.Time         `json:"nextCheck,omitempty"`
-	ReportAt       *time.Time         `json:"reportAt,omitempty"`
-	ServerReportAt *time.Time         `json:"serverReportAt,omitempty"`
-	Entries        int                `json:"entries"`
-	FilesChecked   int                `json:"filesChecked"`
-	Total          int                `json:"total"`
-	Skipped        int                `json:"skipped"`
-	High           int                `json:"high"`
-	Medium         int                `json:"medium"`
-	Low            int                `json:"low"`
-	Findings       []repoFinding      `json:"findings"`
-	Issues         []string           `json:"issues,omitempty"`
-	AIReview       *repositoryReview  `json:"aiReview,omitempty"`
+	WindowsUpdates    []windowsUpdateCheck `json:"windowsUpdates,omitempty"`
+	WindowsUnverified bool                 `json:"windowsUnverified,omitempty"`
+	Changes           *repositoryChanges   `json:"changes,omitempty"`
+	State             string               `json:"state"`
+	Running           bool                 `json:"running"`
+	CheckedAt         *time.Time           `json:"checkedAt,omitempty"`
+	NextCheck         *time.Time           `json:"nextCheck,omitempty"`
+	ReportAt          *time.Time           `json:"reportAt,omitempty"`
+	ServerReportAt    *time.Time           `json:"serverReportAt,omitempty"`
+	Entries           int                  `json:"entries"`
+	FilesChecked      int                  `json:"filesChecked"`
+	Total             int                  `json:"total"`
+	Skipped           int                  `json:"skipped"`
+	High              int                  `json:"high"`
+	Medium            int                  `json:"medium"`
+	Low               int                  `json:"low"`
+	Findings          []repoFinding        `json:"findings"`
+	Issues            []string             `json:"issues,omitempty"`
+	AIReview          *repositoryReview    `json:"aiReview,omitempty"`
 }
 
 func checkRepository(parent context.Context, cfg *RepositoryConfig) repositoryStatus {
@@ -103,16 +105,19 @@ func checkRepository(parent context.Context, cfg *RepositoryConfig) repositorySt
 	}
 	checkDate(result.ReportAt, "Check the source SARIF report date. Use a fresh report for the current revision.")
 	checkDate(result.ServerReportAt, "Check the server SARIF report date. Use a fresh report for the deployed configuration.")
+	result.finishWindowsChecks()
 	return result
 }
 
 func cliRepository(ctx context.Context, args []string, out io.Writer) error {
 	cfg := RepositoryConfig{Path: args[0], IntervalSeconds: 900}
-	if len(args) >= 2 {
-		cfg.SARIFFile = args[1]
-	}
-	if len(args) == 3 {
+	if len(args) == 3 && args[1] == "--server-sarif" {
 		cfg.ServerSARIFFile = args[2]
+	} else if len(args) >= 2 {
+		cfg.SARIFFile = args[1]
+		if len(args) == 3 {
+			cfg.ServerSARIFFile = args[2]
+		}
 	}
 	if err := cfg.validate(); err != nil {
 		return err
