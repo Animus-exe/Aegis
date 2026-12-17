@@ -479,17 +479,20 @@ func collectionPattern(reads []pageRead, threshold int, window time.Duration) bo
 
 // Only opted-in public GET routes reach this check. Shadow either policy
 // independently so a site can measure impact with its other protections on.
-func (g *guard) admitRead(w http.ResponseWriter, r *http.Request, route *Route, client, path string) (readAttempt, bool) {
+func (g *guard) admitRead(w http.ResponseWriter, r *http.Request, route *Route, client, path string, trial *sandboxTrial) (readAttempt, bool) {
 	if route == nil || route.Scraping == nil || r.Method != http.MethodGet {
 		return readAttempt{}, true
 	}
 	now := g.now()
 	a := g.scraping.identify(r, route, client, path, now)
 	if retry, reason, escalated := g.scraping.admission(a, now); retry > 0 {
-		if escalated {
+		if escalated && trial == nil {
 			g.signalRoute("scraping_blocked", route)
 		}
 		if g.config.Mode == "enforce" && route.Scraping.Action == "throttle" {
+			if trial.wouldBlock(reason) {
+				return a, true
+			}
 			g.refuse(w, 429, reason, retry, route)
 			return a, false
 		}

@@ -32,6 +32,7 @@ button:disabled, select:disabled { cursor: default; opacity: .55 }
 .brand svg { width: 29px; height: 33px; color: var(--mint); flex: none }
 .eyebrow { display: block; font-size: .67rem; line-height: 1.5; font-weight: 650; letter-spacing: .12em; color: var(--muted); margin-bottom: 5px }
 .skip-link { position: fixed; left: 20px; top: -100px; z-index: 100; background: #fff; padding: 12px 20px; color: var(--teal); border-radius: 8px }
+.skip-link:not(:focus) { clip-path: inset(100%) }
 .skip-link:focus { top: 15px }
 #login { display: grid; place-items: center; min-height: 100vh; min-height: 100dvh; padding: 24px; background: var(--light) }
 #signin { width: min(400px, 100%); padding: 36px; background: #fff; border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 12px 40px #102a3306 }
@@ -497,4 +498,105 @@ td.detail { white-space: normal; text-align: left; background: #f6f9f5; color: v
 @media (max-width: 480px) {
   #login { padding: 20px }
   #signin { padding: 28px 24px }
+}
+
+/* Decoy setup and the rolling, instance-local activity report. */
+.decoy-grid { display: grid; grid-template-columns: minmax(310px, .94fr) minmax(0, 1.15fr); gap: 25px; margin-top: 18px }
+.decoy-grid p { font-size: .8rem; line-height: 1.55; margin-top: 8px }
+.decoy-config { background: #f5f8f5; border: 1px solid var(--line); border-radius: 10px; padding: 18px }
+#decoy-controls { border: none; margin: 0; padding: 0; min-width: 0 }
+#decoy-controls label { margin: 14px 0 0; font-size: .82rem }
+#decoy-controls .decoy-enable { display: flex; align-items: center; gap: 10px; margin: 0; font-size: .95rem; cursor: pointer }
+#decoy-enable { appearance: none; margin: 0; padding: 3px; width: 36px; height: 21px; border: 0; border-radius: 15px; background: #839298; cursor: pointer }
+#decoy-enable::before { content: ""; display: block; width: 15px; height: 15px; border-radius: 50%; background: white }
+#decoy-enable:checked { background: var(--teal) }
+#decoy-enable:checked::before { transform: translateX(15px) }
+#decoy-prefix, #decoy-controls select { display: block; width: 100%; margin-top: 5px; min-width: 0; padding: 9px 10px; font-weight: 500 }
+#decoy-prefix { font-family: ui-monospace, monospace; font-size: .86rem }
+#decoy-prefix:read-only { color: var(--muted); background: #edf1ed }
+.decoy-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+.decoy-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 10px }
+.decoy-actions button { flex: 1 0 auto; font-size: .82rem; padding: 10px 9px; color: var(--teal); border-color: #bfd5c7 }
+#decoy-apply { color: white; border-color: var(--teal); background: var(--teal) }
+#decoy-apply:hover:enabled { background: #086955 }
+#decoy-notice { color: var(--teal); font-weight: 600 }
+#decoy-notice.warning, #decoy-impact.warning { color: #915024 }
+#decoy-notice:empty { display: none }
+.decoy-summary h3 { margin: 0 }
+.decoy-summary .heading { flex-wrap: wrap; gap: 8px }
+#decoy-filter { font-size: .8rem; padding: 7px 9px }
+#decoy-numbers { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 1px; margin: 15px 0; padding: 1px; background: var(--line); border-radius: 9px; overflow: hidden }
+#decoy-numbers div { padding: 11px 15px; background: white; font-size: .78rem }
+#decoy-numbers dd { font-size: 1.36rem; font-weight: 600; letter-spacing: -.035em }
+#decoy-chart { margin: 18px 0; display: grid; gap: 8px }
+#decoy-chart div { display: grid; grid-template-columns: 88px minmax(20px,1fr) max-content; align-items: center; font-size: .82rem; gap: 12px }
+#decoy-chart progress { margin: 0; height: 7px }
+#decoy-agents { color: var(--ink); font-weight: 550 }
+#decoy-fallback { border-top: 1px solid var(--line); padding-top: 10px; margin-top: 11px }
+@media (max-width: 1050px) { .decoy-grid { grid-template-columns: minmax(0,1fr); gap: 18px } }
+@media (max-width: 560px) { .decoy-config { padding: 14px } .decoy-actions button { flex-grow: 1 } }
+@media (max-width: 650px) {
+  #decoy-recent table, #decoy-recent tbody { display: block }
+  #decoy-recent thead { position: absolute; clip-path: inset(100%); width: 1px; height: 1px; overflow: hidden }
+  #decoy-recent tr { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; padding: 11px 0; border-top: 1px solid var(--line) }
+  #decoy-recent td { border: 0; padding: 0; font-size: .77rem }
+  #decoy-recent td:first-child { color: var(--muted); flex: 1 0 50% }
+  #decoy-recent td:nth-child(2) { text-align: right; font-weight: 600; flex: 1 0 40% }
+  #decoy-recent td:nth-child(3) { color: var(--muted) }
+  #decoy-recent td:nth-child(6)::before { content: "Stage " }
+  #decoy-recent td:last-child { margin-left: auto; color: var(--muted) }
+}
+
+/* Sandbox traffic history */
+#restrictions-heading { font: inherit; color: inherit }
+#sandbox p { font-size: .82rem; line-height: 1.55 }
+.sandbox-config, #sandbox-controls, .sandbox-toolbar, .sandbox-summary, .sandbox-summary dl { display: flex; align-items: center; gap: 12px; flex-wrap: wrap }
+.sandbox-config { margin: 16px 0 20px; padding: 16px; background: #f5f8f5; border: 1px solid var(--line); border-radius: 10px; gap: 20px }
+.sandbox-config > div { flex: 1 1 360px }
+#sandbox-controls { border: 0; margin: 0; padding: 0; min-width: 0; gap: 8px }
+#sandbox-toggle { background: var(--teal); border-color: var(--teal); color: white }
+#sandbox-toggle:hover:enabled { background: #086955 }
+#sandbox-notice:empty { display: none }
+#sandbox-notice, #sandbox-storage.warning { color: #915024; margin-bottom: 12px }
+.sandbox-toolbar { gap: 8px }
+.sandbox-toolbar h3 { margin: 0 auto 0 0; font-size: 1rem }
+.sandbox-toolbar [role=group] { display: flex; gap: 3px; padding: 3px; border-radius: 9px; background: #f1f4f2 }
+.sandbox-toolbar button, #sandbox-reset { font-size: .81rem; padding: 7px 11px }
+.sandbox-toolbar button[aria-pressed] { border: 0; padding: 5px 11px; color: var(--muted); background: transparent; border-radius: 6px }
+.sandbox-toolbar button[aria-pressed=true] { color: var(--teal); background: #fff; box-shadow: 0 1px 3px #152e3726 }
+.sandbox-summary { justify-content: space-between; margin: 16px 0 10px }
+.sandbox-summary dl { column-gap: clamp(22px, 6vw, 80px) }
+.sandbox-summary dt { font-size: .83rem }
+.sandbox-summary dd { font-size: 1.65rem; font-weight: 600; letter-spacing: -.04em }
+.sandbox-summary div:nth-child(2) dd { color: var(--teal) }
+.sandbox-summary div:nth-child(-n+2) dt::before { content: ""; display: inline-block; width: 9px; height: 9px; background: #b6cbc8; border-radius: 2px; margin-right: 6px }
+.sandbox-summary div:nth-child(2) dt::before { background: var(--teal) }
+#sandbox-chart { display: flex; gap: 2px; background: repeating-linear-gradient(to top, #e9eeeb 0 1px, transparent 1px 36px) }
+#sandbox-chart .empty { flex: 1 }
+#sandbox-chart button { height: 145px; padding: 0; border: none; border-radius: 4px 4px 0 0; flex: 1; min-width: 0; background: transparent; display: grid; justify-items: center; align-items: end }
+#sandbox-chart button:hover, #sandbox-chart button[aria-pressed=true] { background: #e6f6ef; box-shadow: inset 0 -3px var(--teal) }
+#sandbox-chart svg { display: block; width: 76%; height: 100%; max-width: 78px; border-radius: 4px 4px 0 0; fill: #b6cbc8; pointer-events: none }
+#sandbox-chart .wouldBlock { fill: var(--teal) }
+#sandbox-axis { display: flex; justify-content: space-between; text-align: center; color: var(--muted); font-size: .76rem; margin-top: 6px }
+#sandbox-axis span:first-child:nth-last-child(7), #sandbox-axis span:first-child:nth-last-child(7) ~ span { flex: 1 }
+#sandbox-interval, #sandbox-storage { margin-top: 12px }
+.sandbox-detail { display: grid; grid-template-columns: repeat(2,minmax(0, 1fr)); column-gap: 32px }
+.sandbox-detail .empty, #sandbox-recent .empty { padding: 12px }
+#sandbox-rules, #sandbox-routes { max-height: 180px; overflow-y: auto }
+@media (max-width: 650px) {
+  .sandbox-config { padding: 12px; gap: 12px }
+  .sandbox-toolbar h3 { width: 100% }
+  .sandbox-summary dl { width: 100%; justify-content: space-between; column-gap: 8px }
+  .sandbox-summary dt { font-size: .75rem }
+  .sandbox-summary dd { font-size: 1.25rem }
+  .sandbox-detail { grid-template-columns: minmax(0,1fr) }
+  #sandbox-chart svg { width: 90% }
+  #sandbox-axis { font-size: .68rem }
+  #sandbox-recent table, #sandbox-recent tbody { display: block }
+  #sandbox-recent thead { position: absolute; clip-path: inset(100%); width: 1px; height: 1px; overflow: hidden }
+  #sandbox-recent tr { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; padding: 10px 0; border-top: 1px solid var(--line) }
+  #sandbox-recent td { padding: 0; border: 0; font-size: .78rem; overflow-wrap: anywhere; white-space: normal }
+  #sandbox-recent td:first-child { color: var(--muted); flex: 1 0 60% }
+  #sandbox-recent td:first-child::after { content: " UTC" }
+  #sandbox-recent td:last-child { margin-left: auto; font-weight: 550 }
 }

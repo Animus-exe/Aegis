@@ -52,17 +52,26 @@ func serve(ctx context.Context, c *Config, out, stderr io.Writer) (result error)
 		return err
 	}
 	defer g.transport.CloseIdleConnections()
+	defer func() {
+		if err := g.sandbox.flush(g.now()); err != nil {
+			result = errors.Join(result, err)
+		}
+	}()
 	port, capacity := c.ListenPort, max(128, c.MaxConcurrent*4)
 	timeout, mode := g.timeout, c.Mode+" mode"
 	report := func() {
 		now := g.now()
+		currentMode := c.Mode
+		if g.sandbox.active(now) {
+			currentMode = "sandbox"
+		}
 		_ = json.NewEncoder(out).Encode(struct {
 			Type string `json:"type"`
 			Mode string `json:"mode"`
 			Metrics
 			Intelligence     *intelligenceMetrics `json:"intelligence,omitempty"`
 			ProtectionHealth *protectionHealth    `json:"protectionHealth,omitempty"`
-		}{"aegis_metrics", c.Mode, g.snapshot(), g.intelligence.metrics(now), g.protectionHealth(now)})
+		}{"aegis_metrics", currentMode, g.snapshot(), g.intelligence.metrics(now), g.protectionHealth(now)})
 	}
 	listener, err := net.Listen("tcp4", net.JoinHostPort(loopback, strconv.Itoa(port)))
 	if err != nil {
@@ -126,6 +135,9 @@ func serve(ctx context.Context, c *Config, out, stderr io.Writer) (result error)
 		case err := <-dashDone:
 			return fmt.Errorf("dashboard stopped: %w", err)
 		case <-ticker.C:
+			if err := g.sandbox.flush(g.now()); err != nil {
+				fmt.Fprintln(stderr, "Sandbox history could not be saved. Check dashboard.sandboxFile.")
+			}
 			report()
 		case err := <-done:
 			return fmt.Errorf("aegis stopped: %w", err)

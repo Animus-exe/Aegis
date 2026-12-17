@@ -152,6 +152,7 @@ type aiMonitor struct {
 	provider          *aiProvider
 	cancelProvider    context.CancelFunc
 	advisory          *aiProvider
+	decoyAdvisor      agentStatus
 	counters          *counters
 	jobs              chan aiJob
 	wake              chan struct{}
@@ -475,7 +476,7 @@ func (m *aiMonitor) reserveCall(now time.Time) string {
 func (m *aiMonitor) next(now time.Time) (job aiJob, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.running) >= aiConcurrency || (m.repository || m.investigating) && len(m.running) >= aiConcurrency-1 {
+	if len(m.running) >= aiConcurrency || m.advisory != nil && len(m.running) >= aiConcurrency-1 {
 		return
 	}
 	now = advanceClock(&m.last, now)

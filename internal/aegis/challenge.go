@@ -80,9 +80,12 @@ func (b *burstPause) readingForm(row *readHistory, a readAttempt, page uint64, t
 	return c.form(target, a.hint, waitSeconds(b.end.Sub(now)))
 }
 
-func (g *guard) challengeReading(w http.ResponseWriter, r *http.Request, route *Route, form challengeForm, target string) bool {
+func (g *guard) challengeReading(w http.ResponseWriter, r *http.Request, route *Route, form challengeForm, target string, trial *sandboxTrial) bool {
 	if g.config.Mode != "enforce" || route.Scraping.Action != "throttle" {
 		g.record("scraping_challenge", false, route)
+		return false
+	}
+	if trial.wouldBlock("scraping_challenge") {
 		return false
 	}
 	if r.ContentLength == 0 && acceptsPausePage(r) {

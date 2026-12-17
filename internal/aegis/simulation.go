@@ -174,6 +174,11 @@ func newSimulationPolicy(name, label string, tokens map[string]string) (*simulat
 	// Validate references first, then detach services before any credential
 	// file loading or external work. Preserve real route grants and expiry.
 	c.AI, c.Dashboard, c.Intelligence = nil, nil, nil
+	// Keep the real dispatcher, validation and session handling. The replay
+	// discards responses, so skip artificial waits and expensive hash chains.
+	if p := c.AgentCanary; p != nil && p.Decoys != nil {
+		p.Decoys.MaxDripSeconds, p.Decoys.MaxDelayMs, p.Decoys.HashRounds = 0, 0, 1
+	}
 	for i := range c.Credentials {
 		cred := &c.Credentials[i]
 		if tokens[cred.ID] == "" {
@@ -282,7 +287,11 @@ func (p *simulationPolicy) replay(ctx context.Context, at time.Time, s simulatio
 		Observed: simulationDelta(observed, m.Observed), Signals: simulationDelta(signals, m.Signals),
 	}
 	d.RetryAfterSeconds, _ = strconv.Atoi(rec.header.Get("Retry-After"))
-	if !d.ReachedOrigin {
+	if !d.ReachedOrigin && d.Status == http.StatusOK && p.g.config.AgentCanary != nil && p.g.config.AgentCanary.Decoys != nil {
+		// An interactive decoy or its optional crawler policy was served
+		// locally. Neither is a rejection or an upstream response.
+		d.Reason = "local_decoy"
+	} else if !d.ReachedOrigin {
 		reasons := simulationDelta(rejected, m.Rejected)
 		if len(reasons) != 1 || m.UpstreamFailures != 0 {
 			return simulationDecision{}, errors.New("simulation could not account for a local response")

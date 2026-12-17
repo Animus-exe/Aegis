@@ -24,14 +24,14 @@ import (
 	"aegis/examples"
 )
 
-const version = "0.22.0"
+const version = "0.23.0"
 const loopback = "127.0.0.1"
 const usage = `aegis — HTTP protection proxy
   aegis --init-autonomous --help                             Configure AI traffic protection for your site
   aegis --check-server [--private-only] <config.json>        Validate deployment and credentials offline
   aegis --check-provider <config.json>                       Send synthetic reviews to configured models (may incur charges)
   aegis --server [--private-only] <config.json>              Start with deployment checks
-                                                             --private-only requires every route to be private
+                                                             --private-only requires private routes and no interactive decoys
   aegis --simulate <current.json> <candidate.json> <scenarios.json>
                                                              Compare synthetic requests offline
   aegis --coordinator <coordinator.json>                      Serve shared defensive state
@@ -297,12 +297,23 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, stderr 
 	}
 	// Keep the service's privacy requirement independent of the policy
 	// file being deployed. Unlisted paths already fail closed with a route list.
+	if privateOnly && c.AgentCanary != nil && c.AgentCanary.Decoys != nil {
+		return errors.New("--private-only requires disabling public interactive decoys")
+	}
 	if privateOnly && (len(c.Routes) == 0 || slices.ContainsFunc(c.Routes, func(r Route) bool {
 		return r.Access != "private"
 	})) {
 		return errors.New("--private-only requires an explicit route list with every route private")
 	}
 	if check {
+		if _, err := c.loadSandbox(ctx, time.Now()); err != nil {
+			return err
+		}
+		if c.decoyFile() != "" {
+			if _, err := c.loadDecoyRuntime(ctx, time.Duration(c.TimeoutMs)*time.Millisecond, nil); err != nil {
+				return err
+			}
+		}
 		secrets, err := c.loadSecrets()
 		if err != nil {
 			return err

@@ -1,0 +1,14 @@
+{
+  "agentCanary": {
+    "decoys": {
+      "prefix": "/retired-catalog",
+      "level": "interactive",
+      "intensity": "medium",
+      "maxConcurrent": 8,
+      "maxPerIP": 2,
+      "maxDripSeconds": 10,
+      "serveRobots": false,
+      "admitDeception": false
+    }
+  }
+}

@@ -90,6 +90,8 @@ The first response establishes a signed session. The two visits to `/items/a` co
 
 Start with `summary.newlyForwarded` to catch an unintended expansion of access. Check `newlyBlocked` for legitimate traffic that could be interrupted. These counts measure changes in forwarding. An application returning `401` and a guard refusing credentials locally can produce identical HTTP statuses but have different `reachedOrigin` values.
 
+When `agentCanary.decoys` handles a request locally, a successful response shows `local_decoy`, status 200 and `reachedOrigin: false`. This includes the optional crawler file. The simulator skips artificial delays and reduces hash-chain work. It records endpoint signals and applies signed-session cooldowns. Include the desired `level` and `intensity` in the simulation configuration to compare Monitor, Interactive or Guarded. Guarded also models distinct-path address cooldowns. The simulation ignores saved dashboard settings.
+
 Each row in `results` uses a one-based request index. It shows the current and candidate status, reason, forwarding decision, any retry delay in seconds, observation codes and signals. A change to any of those values contributes to `summary.changed`. The report omits request paths, bodies, headers, addresses, credentials and route names. Treat the report as operational data because decisions can still reveal policy behavior.
 
 The command exits successfully for a completed comparison, even when outcomes differ. Invalid input fails before any report is printed. The simulation creates temporary in-memory tokens for credential IDs, so changing only the real token digest has no effect. Secret files, stored or shared intelligence, AI calls, dashboard activity and repository checks are excluded.

@@ -108,7 +108,7 @@ func (g *guard) violation(client string, route *Route, kind string) {
 	}
 }
 
-func (g *guard) groupCooldown(w http.ResponseWriter, client string, route *Route) bool {
+func (g *guard) groupCooldown(w http.ResponseWriter, client string, route *Route, trial *sandboxTrial) bool {
 	v := g.violations
 	if v == nil || route == nil {
 		return false
@@ -127,6 +127,9 @@ func (g *guard) groupCooldown(w http.ResponseWriter, client string, route *Route
 	}
 	const reason = "route_group_cooldown"
 	if p.Action == "throttle" && g.config.Mode == "enforce" {
+		if trial.wouldBlock(reason) {
+			return false
+		}
 		retry := int((until.Sub(now) + time.Second - 1) / time.Second)
 		g.refuse(w, http.StatusTooManyRequests, reason, retry, route)
 		return true

@@ -80,6 +80,15 @@ func (i *incident) open(now time.Time) bool {
 	return len(i.Feedback) == 0 && now.Sub(i.Last) <= incidentGap && now.Sub(i.First) < incidentSpan
 }
 
+func (i *incident) hasCanaryHit() bool {
+	for code, count := range i.Codes {
+		if count > 0 && isCanaryHit(code) {
+			return true
+		}
+	}
+	return false
+}
+
 func (i *incident) priority() (string, string) {
 	e := i.Evidence
 	switch {
@@ -97,7 +106,7 @@ func (i *incident) priority() (string, string) {
 		return "high", "corroborated"
 	case e.PriorFalsePositives >= 2 && e.PriorConfirmed == 0:
 		return "low", "prior_false_positives"
-	case i.Codes["agent_canary"] > 0 || e.Events >= 3 || e.BaselineAlerts > 0 || e.AccessDenials > 0:
+	case i.hasCanaryHit() || e.Events >= 3 || e.BaselineAlerts > 0 || e.AccessDenials > 0:
 		return "medium", "review_evidence"
 	default:
 		return "low", "monitor"

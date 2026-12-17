@@ -40,6 +40,8 @@
       <nav aria-label="Protection">
         <a href="#overview" aria-current="location"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg>Overview</a>
         <a href="#warnings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 4.1a2 2 0 0 1 3.4 0l8 14a2 2 0 0 1-1.7 3H4a2 2 0 0 1-1.7-3ZM12 9v4m0 4h.01"/></svg>Security warnings</a>
+        <a href="#sandbox" id="sandbox-nav" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10"/></svg>Sandbox</a>
+        <a href="#decoys" id="decoy-nav"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg>Decoys</a>
         <a href="#intelligence" id="intelligence-nav" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="3"/><circle cx="18" cy="5" r="3"/><circle cx="18" cy="19" r="3"/><path d="m8 11 7-5M8 13l7 5M18 8v8"/></svg>Incidents</a>
         <a href="#reviews"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5M12 7v5l4 2"/></svg>AI decisions</a>
         <button type="button" id="provider-nav" aria-haspopup="dialog" aria-controls="provider-dialog" disabled><svg aria-hidden="true"><use href="#key"/></svg>AI provider</button>
@@ -78,7 +80,7 @@
           <span class="stat-note">Prioritized for review</span>
         </a>
         <a class="stat-tile" href="#reviews">
-          <span class="stat-label">Active restrictions <span aria-hidden="true">↗</span></span>
+          <span class="stat-label"><span id="restrictions-heading">Active restrictions</span> <span aria-hidden="true">↗</span></span>
           <strong id="active-restrictions">—</strong>
           <span class="stat-note">AI pacing and cooldowns</span>
         </a>
@@ -154,8 +156,8 @@
               <div><dt>Traffic policy</dt><dd id="action"></dd></div>
               <div><dt>Calls per minute limit</dt><dd id="limit"></dd></div>
               <div><dt>Queued traffic reviews</dt><dd id="queue"></dd></div>
-              <div><dt>Active pacing</dt><dd id="active-pacing"></dd></div>
-              <div><dt>Active cooldowns</dt><dd id="active"></dd></div>
+              <div><dt id="pacing-label">Active pacing</dt><dd id="active-pacing"></dd></div>
+              <div><dt id="cooldown-label">Active cooldowns</dt><dd id="active"></dd></div>
             </dl>
           </div>
           <p id="health-note"></p>
@@ -170,6 +172,96 @@
         </div>
         <p class="section-description">Review access denials, traffic limits, provider health and repository findings.</p>
         <div id="warnings-list"><div class="empty">Waiting for the current security posture.</div></div>
+      </section>
+      <section id="sandbox" aria-labelledby="sandbox-title" hidden>
+        <div class="heading">
+          <div><span class="eyebrow">PUBLIC TRAFFIC</span><h2 id="sandbox-title">Sandbox mode</h2></div>
+          <span id="sandbox-state" class="badge"></span>
+        </div>
+        <div class="sandbox-config">
+          <div>
+            <strong id="sandbox-status"></strong>
+            <p id="sandbox-impact">Aegis forwards public traffic that client, rate and behavior rules would block. Private access checks, protected paths, input checks, reserved decoys and capacity limits stay in force. Cooldowns can apply when enforcement resumes.</p>
+          </div>
+          <fieldset id="sandbox-controls" aria-label="Sandbox mode" aria-describedby="sandbox-impact" disabled>
+            <select id="sandbox-duration" aria-label="Run sandbox for">
+              <option value="24">24 hours</option><option value="168">7 days</option>
+            </select>
+            <button type="button" id="sandbox-toggle">Start sandbox</button>
+          </fieldset>
+        </div>
+        <p id="sandbox-notice" role="status"></p>
+        <div class="sandbox-toolbar">
+          <h3>Traffic timeline</h3>
+          <div role="group" aria-label="Timeline range">
+            <button id="sandbox-hours" aria-pressed="true" type="button">24 hours</button>
+            <button id="sandbox-days" aria-pressed="false" type="button">7 days</button>
+          </div>
+          <button id="sandbox-export" type="button">Export JSON</button>
+        </div>
+        <div class="sandbox-summary">
+          <dl>
+            <div><dt>Reviewed</dt><dd id="sandbox-reviewed"></dd></div>
+            <div><dt>Would block</dt><dd id="sandbox-blocked"></dd></div>
+            <div><dt>Share</dt><dd id="sandbox-share"></dd></div>
+          </dl>
+          <button id="sandbox-reset" type="button" hidden>Clear selection</button>
+        </div>
+        <div id="sandbox-chart" role="group" aria-label="Select an interval to inspect traffic"></div>
+        <div id="sandbox-axis" aria-hidden="true"></div>
+        <p id="sandbox-interval" aria-live="polite"></p>
+        <div id="sandbox-details">
+          <div class="sandbox-detail">
+            <div><h3>Would block by rule</h3><div id="sandbox-rules"></div></div>
+            <div><h3>Would block by route</h3><div id="sandbox-routes"></div></div>
+          </div>
+          <h3>Recent matches</h3>
+          <div id="sandbox-recent"></div>
+        </div>
+        <p id="sandbox-storage"></p>
+      </section>
+      <section id="decoys" aria-labelledby="decoy-title">
+        <div class="heading">
+          <div><span class="eyebrow">LOCAL PROTECTION</span><h2 id="decoy-title">Site decoys</h2></div>
+          <span id="decoy-state" class="badge"></span>
+        </div>
+        <div class="decoy-grid">
+          <div class="decoy-config">
+            <fieldset id="decoy-controls" disabled>
+              <legend class="sr-only">Decoy settings</legend>
+              <label class="decoy-enable"><input type="checkbox" role="switch" id="decoy-enable">Enable decoys</label>
+              <label for="decoy-prefix">Reserved directory</label>
+              <input id="decoy-prefix" type="text" placeholder="/retired-catalog" autocomplete="off" spellcheck="false" maxlength="256" aria-describedby="decoy-directory">
+              <p id="decoy-directory"></p>
+              <div class="decoy-pair">
+                <label>Level<select id="decoy-level"><option value="monitor">Monitor</option><option value="interactive">Interactive</option><option value="guarded" id="decoy-guarded">Guarded</option></select></label>
+                <label>Intensity<select id="decoy-intensity"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="custom" id="decoy-custom">Server settings</option></select></label>
+              </div>
+              <p id="decoy-impact"></p>
+              <div class="decoy-actions">
+                <button type="button" id="decoy-apply">Apply changes</button>
+                <button type="button" id="decoy-suggest">Ask AI for settings</button>
+              </div>
+              <p id="decoy-provider"></p>
+            </fieldset>
+            <p id="decoy-storage"></p>
+            <p id="decoy-notice" role="status"></p>
+          </div>
+          <div class="decoy-summary">
+            <div class="heading">
+              <h3>Activity · last 15 min</h3>
+              <select id="decoy-filter" aria-label="Filter decoy activity"><option value="all">All traffic</option><option value="agents">Agent signals</option></select>
+            </div>
+            <dl id="decoy-numbers"></dl>
+            <div id="decoy-chart"></div>
+            <p id="decoy-agents"></p>
+            <p>Client labels are self-reported. Unlabelled traffic can include automated visits.</p>
+            <p id="decoy-fallback"></p>
+          </div>
+        </div>
+        <h3>Latest interactions</h3>
+        <div id="decoy-recent"></div>
+        <p class="privacy-note"><svg aria-hidden="true"><use href="#lock"/></svg>Shows up to 8 matches from the latest 48 requests. Counts include passive reservations. Local data clears on restart.</p>
       </section>
       <section id="intelligence" aria-labelledby="intel-title" hidden>
         <div class="heading">

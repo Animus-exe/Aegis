@@ -1,0 +1,8 @@
+{
+  "agentCanary": {
+    "paths": [
+      "/exports/archive-index.csv",
+      "/reports/draft-summary.pdf"
+    ]
+  }
+}

@@ -117,6 +117,7 @@ type probeWindow struct {
 // Identities are fixed at admission. Signed visitors still contribute to the
 // ordinary address history. Their own history is scoped to one public route.
 type probeAttempt struct {
+	shield           *decoyShield
 	address, session string
 	threshold        int
 }
@@ -257,6 +258,12 @@ func (l *limits) charge(state *routeLimits, client string, now time.Time) (strin
 // rejection. Observe mode returns the shadow decision alongside a reservation
 // unless the hard site capacity is exhausted.
 func (l *limits) acquire(client string, route *Route, now time.Time, denied bool) (release func(), reason string, retryAfter int) {
+	return l.acquireTrial(client, route, now, denied, nil)
+}
+
+// Hard concurrency ceilings and protected paths always apply. A request
+// already matched by an earlier rule would never have spent rate credits.
+func (l *limits) acquireTrial(client string, route *Route, now time.Time, denied bool, trial *sandboxTrial) (release func(), reason string, retryAfter int) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now = advanceClock(&l.last, now)
@@ -271,8 +278,11 @@ func (l *limits) acquire(client string, route *Route, now time.Time, denied bool
 		reason, retryAfter = "route_capacity", 1
 	case state.group != nil && state.group.active >= state.group.max:
 		reason, retryAfter = "route_group_capacity", 1
-	default:
+	case trial == nil || trial.reason == "":
 		reason, retryAfter = l.charge(state, client, now)
+		if reason != "" && trial.wouldBlock(reason) {
+			reason, retryAfter = "", 0
+		}
 	}
 	if l.enforce && reason != "" {
 		return nil, reason, retryAfter

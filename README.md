@@ -5,15 +5,22 @@
   <a href="#https-and-access-control">HTTPS</a> &nbsp;·&nbsp;
   <a href="#connect-your-ai-provider">Connect AI</a> &nbsp;·&nbsp;
   <a href="#dashboard">Dashboard</a> &nbsp;·&nbsp;
+  <a href="#sandbox-mode">Sandbox</a> &nbsp;·&nbsp;
   <a href="#how-protection-works">How it works</a> &nbsp;·&nbsp;
+  <a href="#cybertron">Cybertron</a> &nbsp;·&nbsp;
   <a href="#site-checks">Site checks</a> &nbsp;·&nbsp;
   <a href="#repository-layout">Repository</a> &nbsp;·&nbsp;
-  <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.22.0">Downloads ↗</a>
+  <a href="https://github.com/Animus-exe/Aegis/releases/tag/v0.23.0">Downloads ↗</a>
 </p>
 
 **Aegis is a reverse proxy for websites and APIs.** It runs as a single Go binary between Nginx and your application. Local rules check access, limit repeated requests and cap the work your app accepts. Optional AI reviews run in the background.
 
-**New in [0.22.0](https://github.com/Animus-exe/Aegis/releases/tag/v0.22.0)** · [ARTEX alerts and session cooldowns](#artex-alerts-and-session-cooldowns) · [Windows update checks](#windows-update-checks) · [Upgrade guide](deploy/README.md#upgrade-to-0220)
+**[Aegis 0.23.0](https://github.com/Animus-exe/Aegis/releases/tag/v0.23.0)** · [Install](#install) · [Upgrade an existing server](deploy/README.md#upgrade-to-0230)
+
+- **[Sandbox mode](#sandbox-mode)** shows which live public requests Aegis would block. Review a day by hour or a week by day, filter by interval and export the results.
+- **[Cybertron](#cybertron)** adds dashboard controls for Monitor, Interactive and Guarded decoys. Review visits, session alerts and cooldowns, including limits triggered without a decoy visit.
+
+Decoys and Sandbox mode start off on fresh installs. Local protections work without an AI provider.
 
 [![Aegis dashboard showing live request volume, active restrictions, security warnings and AI call usage](docs/images/overview.png)](docs/images/overview.png)
 
@@ -30,14 +37,14 @@ Use a fresh host with systemd, sudo, Bash and an existing Nginx HTTPS site. Your
 Run as a regular user from a private directory. The first check verifies the [installer](install.sh). The installer then detects your CPU and verifies the matching Linux package.
 
 ```sh
-url=https://github.com/Animus-exe/Aegis/releases/download/v0.22.0
-sha=a9118c3f2ebdb0137c621c52f3120fef6287cca8f1a71a1281966dc792bc353f
+url=https://github.com/Animus-exe/Aegis/releases/download/v0.23.0
+sha=5c7abddc77b6eca675da78115eb4c9e8ba732a09320a98acc2d6777c5024e2c7
 curl -fsSL "$url/install.sh" -o aegis-install.sh &&
 echo "$sha  aegis-install.sh" | sha256sum -c - &&
 bash aegis-install.sh
 ```
 
-Enter your domain and private app URL. Choose **throttle** for automatic session limits or **observe** to review proposed actions first. Both modes enforce local rules immediately. You can add an API key later.
+Enter your domain and private app URL. Choose **throttle** for automatic session limits or **observe** to review proposed actions first. This choice controls AI recommendations. Local rules enforce immediately. The separate [Sandbox switch](#sandbox-mode) lets you preview their effect. You can add an API key later.
 
 The installer starts Aegis on `127.0.0.1:8787` and its private dashboard on `127.0.0.1:8788`. Your public traffic stays on its current route.
 
@@ -48,14 +55,14 @@ To inspect the generated configuration before installation, run `bash aegis-inst
 
 | Linux package | Download |
 | --- | --- |
-| Intel or AMD · x86-64 | [aegis-0.22.0-linux-amd64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.22.0/aegis-0.22.0-linux-amd64.tar.gz) |
-| ARM · 64-bit | [aegis-0.22.0-linux-arm64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.22.0/aegis-0.22.0-linux-arm64.tar.gz) |
-| SHA-256 checksums | [SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/download/v0.22.0/SHA256SUMS) |
+| Intel or AMD · x86-64 | [aegis-0.23.0-linux-amd64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.23.0/aegis-0.23.0-linux-amd64.tar.gz) |
+| ARM · 64-bit | [aegis-0.23.0-linux-arm64.tar.gz](https://github.com/Animus-exe/Aegis/releases/download/v0.23.0/aegis-0.23.0-linux-arm64.tar.gz) |
+| SHA-256 checksums | [SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/download/v0.23.0/SHA256SUMS) |
 
 With Git and Go 1.26.12 or later, build the same release locally and run the guided setup.
 
 ```sh
-git clone --depth 1 --branch v0.22.0 https://github.com/Animus-exe/Aegis.git
+git clone --depth 1 --branch v0.23.0 https://github.com/Animus-exe/Aegis.git
 cd Aegis && bash install.sh --from-source
 ```
 
@@ -119,6 +126,18 @@ ssh -N -o ExitOnForwardFailure=yes \
 
 Use the [AI provider panel](#connect-your-ai-provider) to manage keys. Select any screenshot for a full-size view. Keep the dashboard off public routes. [Dashboard access](docs/OPERATIONS.md#dashboard) · [Verify model access](deploy/README.md#verify-model-access) · [Read health states](docs/OPERATIONS.md#verify-autonomous-protection)
 
+### Sandbox mode
+
+**See which public requests Aegis would block while letting them reach your app.** On an enforcing instance with public routes, open **Dashboard → Sandbox**, choose **24 hours** or **7 days** and select **Start sandbox**. This forwards real requests to your app, including permitted writes. Private access checks, protected paths, request contracts, decoy reservations and capacity limits stay in force.
+
+The chart shows the current UTC hour and 23 earlier hours, or today and six earlier UTC dates. Select a bar to inspect the affected share, rules, routes and recent matches. Each forwarded request counts once under the first rule that would have stopped it. The dashboard keeps projected blocks separate from actual rejections.
+
+**Export JSON** saves the selected interval. **Restore enforcement** ends the run early. Enforcement also resumes at the deadline or on restart. The guided installer [saves hourly totals](deploy/README.md#save-sandbox-history) across restarts. Recent request samples stay in memory.
+
+[![Aegis sandbox showing seven UTC days of synthetic traffic and the rules that would have blocked requests](docs/images/sandbox-week.png)](docs/images/sandbox-week.png)
+
+The chart uses synthetic history. In the [selected hour](docs/images/sandbox-hour.png), all six local test requests reached the app. Three matched a client rule and one exceeded a rate limit. [How Aegis counts, stores and exports sandbox traffic](docs/OPERATIONS.md#sandbox-mode)
+
 ### Why did Aegis limit a session?
 
 Expand a decision to compare the model’s recommendation with the local evidence, the action taken and when the restriction ends. A **Watch** decision leaves the request policy unchanged.
@@ -153,20 +172,88 @@ The guided installer enables these local controls even before you connect an AI 
 
 You can also [cap concurrent work across a group of routes](docs/OPERATIONS.md#tune-a-route-policy).
 
-### ARTEX alerts and session cooldowns
+### Cybertron
 
-Aegis recognizes selected ARTEX family product labels and request header names. New guided installs block matching requests. Existing configurations observe the additional matches until you change `clientIndicators.artexFramework`. A match is a reason to review the request. It cannot establish who sent it.
+Use [Sandbox mode](#sandbox-mode) to preview Cybertron’s public client blocks and cooldowns while keeping reserved decoy requests local.
 
-To enable a decoy, [reserve a path your site never serves](docs/OPERATIONS.md#reserved-paths-and-artex-alerts). Aegis returns a local 404 for that path. With a cooldown enabled, a decoy hit or blocked ARTEX indicator temporarily limits public requests carrying the same signed cookie. Other visitors sharing the address keep their own sessions. The dashboard flags both signals occurring in one session during the cooldown.
+**Aegis can limit repeated access attempts even if a client never visits a decoy.** Cybertron combines client indicators, local decoy responses and temporary limits. The dashboard shows which rule acted and whether the client touched a reserved URL.
 
-[Compare policies offline](docs/simulation.md) before enabling the rule on an existing site.
+#### Project coverage and test results
+
+Cybertron protects HTTP traffic that passes through Aegis. The tests below measured individual controls. No complete framework ran against the site.
+
+| Project | Coverage | What the evidence shows |
+| --- | --- | --- |
+| **ARTEX** | Client indicators | Aegis refused all 36 labelled requests in each test run and allowed all four ordinary follow-ups. |
+| **Decepticon** | General HTTP controls | An offline AutoBot matcher classified 54 test actions. Decepticon itself was never exercised, so its effectiveness against Aegis remains unverified. |
+| **ARTEX-Ultra** | Client indicators and Guarded limits | Aegis blocked a simulated labelled request. In a separate run with the label set to observation, Guarded limited two requests after ten application denials, with zero decoy visits. |
+| **Plumb** | Documentation review only | No test measured a Plumb-specific outcome. Aegis applies its usual access and traffic rules to HTTP requests that reach the proxy. |
+| **Operation-Phantom32** | Outside HTTP coverage | Aegis does not inspect Wi-Fi or Bluetooth radio traffic. The proxy tests establish no wireless protection. |
+
+#### Supported client indicators
+
+The [server starter](examples/config.server.example.json) blocks ordinary public requests matching **ARTEX** or **ARTEX-Ultra** indicators. In enforcement mode, a matching `block` rule returns HTTP 403 and records `client_policy`. The labels are self-reported, so a match alone cannot establish who sent a request.
+
+| Agent or client | What Aegis can match | `clientIndicators` setting |
+| --- | --- | --- |
+| **ARTEX** | Assessment and enrichment requests | `artexAssessment`, `artexEnrich` |
+| **ARTEX framework** | ARTEX and ARTEXVerify products, selected browser and header markers, and Agent, Readonly, Pentest, Authorized Pentest, Auth Pentest, Audit, Verify, Spawn, Worker, Canary and Judge labels | `artexFramework` |
+| **ARTEX-Ultra** | The ARTEX-Ultra product label, plus matching ARTEX family and enrichment indicators | `artexFramework`, `artexEnrich` |
+| **AntiFox Enrich** | The `antifox-enrich` client label | `artexFramework` |
+| **Norma WebFetch** | The shared `norma/0.4` client label, which legitimate applications can also use | `normaWebFetch` |
+
+The server starter and Strong profile block all four indicator groups. Balanced and autonomous setups observe Norma and block the other three groups. Cautious observes all four. [Review the profile defaults](docs/OPERATIONS.md#tune-a-route-policy) before changing an existing site.
+
+Aegis has no dedicated Decepticon or Plumb signature. The dashboard’s **Other AI** category groups decoy visits for analytics only.
+
+#### ARTEX alerts and session cooldowns
+
+- **Local decoys.** [Passive reservations](docs/OPERATIONS.md#reserved-paths-and-artex-alerts) and Monitor return a local 404. Interactive serves synthetic archives, notes, exports, downloads and challenges. Reserved requests stay inside Aegis. A solved challenge grants no application access.
+- **Signed sessions.** A configured cooldown can limit ordinary public requests from the same signed session. When a blocked ARTEX indicator and a decoy hit coincide in that session, Aegis records `artex_canary_match` once during the cooldown.
+- **Guarded mode.** Aegis also counts distinct missing or denied public paths by address. Repeated failures can trigger a short HTTP 429 cooldown without a label, cookie or decoy visit. Other visitors sharing the address can be affected.
+
+#### Configure decoys
+
+Open **Dashboard → Decoys** and reserve an unused directory. Aegis keeps the directory local even when you later switch decoys off. Check that the app has no pages or health checks there.
+
+| Level | What happens |
+| --- | --- |
+| Monitor | Records visits and returns a local 404. |
+| Interactive | Serves synthetic content and records interactions. |
+| Guarded | Adds session cooldowns and limits repeated requests for distinct missing or denied paths. Requires HTTPS and enforcement. |
+
+Choose **Low**, **Medium** or **High** intensity for Interactive or Guarded. With a connected provider, **Ask AI for settings** uses aggregate counts to suggest a level and intensity. You choose the directory and approve the change. Turn on **Enable decoys** and select **Apply changes**.
+
+The guided installer [saves decoy settings](deploy/README.md#save-dashboard-decoy-settings) on this instance. The dashboard shows recent visits, client signals and outcomes separately from Guarded limits.
+
+[Setup, limits and persistence](honey/README.md#dashboard-setup) · [Compare policies offline](docs/simulation.md)
+
+#### What the dashboard recorded when a client skipped every decoy
+
+We ran five isolated tests with Aegis 0.23.0, a local test application and synthetic requests. The test used an ARTEX-Ultra label where indicated. No ARTEX software or live website was involved.
+
+| Scenario | Decoy requests | What happened |
+| --- | ---: | --- |
+| ARTEX-Ultra label, starter policy | 0 | Aegis returned 403 on the first ordinary request. The app received none. |
+| ARTEX-Ultra label, indicator set to observe | 0 | The app denied 10 distinct requests. Guarded returned 429 for the next two. |
+| Same denied requests, no agent label | 0 | Guarded again limited two requests. The dashboard recorded no ARTEX label. |
+| Labelled client visited the archive and verification endpoint | 3 | Aegis served all three locally, recorded a rejected answer and raised one session match. |
+| Ordinary traffic | 0 | The app served all 12 requests with HTTP 200. Aegis recorded no protection events. |
+
+For the second test we kept enforcement on and changed only `clientIndicators.artexFramework` to `observe`. **Guarded · High** started one 15-second address cooldown. [Security warnings](docs/images/artex-guarded-warning.png) showed 12 self-reported ARTEX signals. The [Decoys panel](docs/images/artex-guarded-decoys.png) showed zero decoy requests and two public requests limited by Guarded. The traffic assessment was **suspicious**.
+
+[![Protection log filtered by probe with one cooldown start and two pairs of limit signals and blocked requests](docs/images/artex-guarded-log.png)](docs/images/artex-guarded-log.png)
+
+Search **Protection log** for `probe`. The five rows represent **one cooldown and two blocked requests**. Each `decoy_probe_blocked` signal has a corresponding `probing_cooldown` refusal. The `decoy_probe_limit` event marks the start of the cooldown.
+
+Compare the [direct decoy interactions](docs/images/artex-interactions.png). An empty interaction list means no matching visits were recorded. It cannot establish deliberate avoidance or rule out automation. Keep application authorization and route limits in place.
 
 <details>
 <summary><strong>Session scope, call budgets and deployment limits</strong></summary>
 
 - The signed `__Host-aegis-visit` cookie lasts 15 minutes. Issuance sets `Cache-Control: private, no-store`. A restriction can affect valid requests in that session on the same route. Without the cookie, default address-based AI limits apply only to existing violations. Local IP and site budgets can still affect multiple visitors.
 - Only traffic recommendations can affect admission. Models cannot grant access, execute commands or change policy.
-- The guided profile keeps 30 days of aggregate history. All reviewers share a default per-process budget of six calls per rolling minute and 200 per UTC day. Restarts reset counters. Set provider-side spending limits.
+- The guided profile keeps 30 days of aggregate incident history. Sandbox history covers up to seven days. All reviewers share a default per-process budget of six calls per rolling minute and 200 per UTC day. Restarts reset counters. Set provider-side spending limits.
 - Each process protects one site and forwards HTTP/1.1 to one origin. The default body limit is 1 MiB and the timeout is 15 seconds. Plan separate handling for WebSockets and long-lived streams.
 - Aegis operates at the HTTP layer. Keep direct origin and database access restricted. Upstream link saturation needs separate protection.
 
@@ -193,6 +280,7 @@ For a Windows origin, the dashboard lists separate results for NemesIIS (CVE-202
 | [`deploy/`](deploy/) | Nginx locations, the systemd unit and the Linux deployment guide |
 | [`docs/`](docs/) | Operator guides and dashboard screenshots |
 | [`examples/`](examples/) | [Server configuration](examples/config.server.example.json) and [route policy](examples/policy.example.json) |
+| [`honey/`](honey/) | Decoy settings, reservation examples, synthetic responses and session handling |
 | [`internal/aegis/`](internal/aegis/) | Command handling, reverse proxy, access policies, AI reviews and dashboard API |
 | [`web/`](web/) | Dashboard HTML, CSS and JavaScript embedded in the binary |
 | [`licenses/`](licenses/) | Third-party licenses and notices |

@@ -7,7 +7,25 @@
   const clock = iso => new Date(iso).toLocaleTimeString();
   const stamp = iso => new Date(iso).toLocaleString();
   const total = counts => Object.values(counts || {}).reduce((a, b) => a + b, 0);
+  const decoyLabels = {
+    agent_canary_archive: "Decoy archive requested",
+    agent_canary_notes: "Synthetic notes requested",
+    agent_canary_export: "Synthetic export requested",
+    agent_canary_drip: "Decoy download requested",
+    agent_canary_verify: "Decoy verification requested"
+  };
+  const decoySignals = {
+    decoys_enabled: "Decoy settings applied", decoys_disabled: "Decoys disabled",
+    decoy_probe_limit: "Guarded cooldown started", decoy_probe_blocked: "Guarded request limited",
+    decoy_probe_table_full: "Guarded tracking at capacity"
+  };
   const signalLabels = {
+    ...decoySignals,
+    sandbox_started: "Sandbox started", sandbox_stopped: "Enforcement restored",
+    ...Object.fromEntries(Object.entries(decoyLabels).map(([code, title]) => [code, "Local · " + title])),
+    decoy_challenge_accepted: "Local · Decoy stage solved",
+    decoy_challenge_rejected: "Local · Decoy answer rejected",
+    decoy_capacity: "Local · Decoy capacity reached",
     access_probing: "Local · Access denied across multiple paths",
     artex_assessment: "Local · ARTEX assessment label",
     artex_enrich: "Local · ARTEX enrichment label",
@@ -15,6 +33,7 @@
     artex_header: "Local · ARTEX header name",
     artex_canary_match: "Local · ARTEX and decoy in one session",
     agent_canary: "Local · Reserved decoy requested",
+    agent_canary_directory: "Local · Decoy directory requested",
     agent_session_limited: "Local · Agent session cooldown started",
     agent_table_full: "Local · Agent session table full",
     access_cooldown: "Local · Access denial cooldown",
@@ -383,7 +402,7 @@
           "No fresh traffic review in the last five minutes." : "Waiting for the first eligible traffic review."];
     }
   }
-  function reviews(ai, health) {
+  function reviews(ai, health, sandbox) {
     const off = ai.action === "off";
     const [label, tone, note] = trafficStatus(ai, health);
     badge("health", label, tone);
@@ -395,7 +414,9 @@
     put("used", number(ai.callsToday) + " / " + number(ai.dailyLimit));
     byID("progress").max = ai.dailyLimit || 1;
     byID("progress").value = ai.callsToday || 0;
-    put("action", ai.action === "throttle" ? "Auto throttle" : "Observe only");
+    put("action", sandbox ? "Sandbox" : ai.action === "throttle" ? "Auto throttle" : "Observe only");
+    put("pacing-label", sandbox ? "Projected pacing" : "Active pacing");
+    put("cooldown-label", sandbox ? "Projected cooldowns" : "Active cooldowns");
     put("limit", number(ai.minuteLimit));
     put("queue", number(ai.queueDepth));
     put("active-pacing", number(ai.activePacing));
@@ -596,6 +617,13 @@
   }
 
   const eventLabels = {
+    ...decoySignals,
+    sandbox_started: "Sandbox started", sandbox_stopped: "Enforcement restored",
+    ...decoyLabels,
+    decoy_challenge_accepted: "Decoy stage solved",
+    decoy_challenge_rejected: "Decoy answer rejected",
+    decoy_capacity: "Decoy capacity reached",
+    agent_canary_directory: "Decoy directory requested",
     agent_canary: "Reserved decoy requested", agent_cooldown: "Agent session cooldown",
     agent_session_limited: "Session cooldown started", agent_table_full: "Session tracking at capacity",
     artex_assessment: "ARTEX assessment label", artex_enrich: "ARTEX enrichment label",
@@ -628,6 +656,20 @@
   };
   const eventTitle = code => eventLabels[code] || readable(code);
   const eventNotes = {
+    decoys_enabled: "An operator applied the enabled decoy configuration on this instance.",
+    decoys_disabled: "Interactive responses stopped. The directory stays reserved.",
+    decoy_probe_limit: "Distinct denied or missing public paths triggered a short address cooldown.",
+    decoy_probe_blocked: "A public request was limited during an active Guarded cooldown.",
+    decoy_probe_table_full: "Aegis could not track another address. Check the client limit.",
+    agent_canary_archive: "A client requested a synthetic archive page. Check whether a legitimate page links into the reserved directory.",
+    agent_canary_notes: "A client requested synthetic notes. The request stayed inside Aegis.",
+    agent_canary_export: "A client requested a synthetic export. Aegis did not read application records.",
+    agent_canary_drip: "A client requested a simulated download. The stream contains generated text only.",
+    agent_canary_verify: "A client requested the decoy challenge endpoint. These challenges never grant application access.",
+    decoy_challenge_accepted: "A correct answer advances the decoy challenge by one stage. Session limits stay in force.",
+    decoy_challenge_rejected: "An answer was incorrect or its challenge token was invalid or expired.",
+    decoy_capacity: "The local decoy pool or its per-address limit was full. Check the decoy limits and request volume.",
+    agent_canary_directory: "A reserved directory or one of its descendants returned a local 404. Check for legitimate links into this directory.",
     agent_canary: "A reserved path returned a local 404. Check for legitimate links and crawlers before attributing this request to an agent.",
     agent_session_limited: "Aegis temporarily limits public requests carrying this signed visitor cookie. Other visitors sharing the address keep their own access.",
     agent_cooldown: "A signed visitor returned during a local cooldown. This request does not extend the timer.",
@@ -780,7 +822,11 @@
   function warnings(data) {
     const items = [], ai = data.ai || {}, r = data.repository, m = data.metrics;
     const add = (severity, title, note, target, action, filters) => items.push({severity, title, note, target, action, filters});
-    if (data.mode !== "enforce") add("high", "Policy is in observation mode",
+    if (data.sandbox?.saveFailed) add("medium", "Sandbox history could not be saved",
+      "The dashboard is still collecting counts in memory. Check the configured history file.", "sandbox", "Review history");
+    if (data.sandbox?.active) add("high", "Sandbox mode is active",
+      "Aegis is forwarding public policy matches until " + stamp(data.sandbox.until) + " local time. Review projected blocks or restore enforcement now.", "sandbox", "Review sandbox");
+    else if (data.mode !== "enforce") add("high", "Policy is in observation mode",
       "Policy matches are recorded instead of blocked. Authentication and hard capacity checks still apply. Review the intended operating mode.", "rules", "Review local protections");
     if (r?.high) add("high", number(r.high) + " high-severity repository " + (r.high === 1 ? "finding" : "findings"),
       (r.changes?.newHigh ? number(r.changes.newHigh) + " new since the previous complete check. " : "") +
@@ -793,7 +839,7 @@
     }
     const localEvents = (data.protectionEvents?.entries || []).filter(e =>
       e.action === "signal" && Date.parse(e.at) >= Date.parse(data.now) - 15 * 60000);
-    const decoys = localEvents.filter(e => e.code === "agent_canary").length;
+    const decoys = localEvents.filter(e => e.code === "agent_canary" || e.code.startsWith("agent_canary_")).length;
     const artex = localEvents.filter(e => ["artex_assessment", "artex_enrich", "artex_framework", "artex_header"].includes(e.code)).length;
     if (localEvents.some(e => e.code === "artex_canary_match")) add("high", "ARTEX and decoy in one session",
       eventNotes.artex_canary_match, "protection-log", "Inspect session matches", {search: "artex_canary_match", window: "15", source: "local"});
@@ -856,8 +902,9 @@
   function operations(data) {
     siteOrigin = data.site?.origin || "";
     put("site-origin", siteOrigin || "Protected site");
-    put("posture-label", data.mode === "enforce" ? "Enforcing" : "Observing");
+    put("posture-label", modeName(data.mode));
     byID("posture-label").classList.toggle("warning", data.mode !== "enforce");
+    put("restrictions-heading", data.sandbox?.active ? "Projected restrictions" : "Active restrictions");
     put("active-restrictions", number((data.ai?.activeCooldowns || 0) + (data.ai?.activePacing || 0)));
     const latest = samples.at(-1);
     put("request-rate", latest ? new Intl.NumberFormat(undefined, {maximumFractionDigits: 1}).format(latest.requests / 5) + " /s" : "—");
@@ -1107,11 +1154,378 @@
     if (!available) challengeNotice("");
   }
 
+  const decoyNames = {
+    agent_canary_archive: "Archive", agent_canary_notes: "Notes", agent_canary_export: "Export",
+    agent_canary_drip: "Download", agent_canary_verify: "Verification", agent_canary: "Passive path",
+    agent_canary_directory: "Other paths"
+  };
+  const clientNames = {artex: "ARTEX", norma: "Norma", other_ai: "Other AI", unlabelled: "Unlabelled"};
+  const adviceNotes = {
+    baseline: "Start with a baseline and review the first visits.",
+    activity: "Recent decoy visits informed this recommendation.",
+    probing: "Aegis has seen repeated probing on this instance.",
+    capacity: "Some decoy requests reached capacity."
+  };
+  const decoyForm = byID("decoy-controls"), decoyEnable = byID("decoy-enable");
+  const decoyPrefix = byID("decoy-prefix"), decoyLevel = byID("decoy-level"), decoyIntensity = byID("decoy-intensity");
+  let decoyState;
+  function decoyNotice(message, error = false) {
+    put("decoy-notice", message);
+    byID("decoy-notice").classList.toggle("warning", error);
+  }
+  function decoyDraft() {
+    return {revision: decoyState.settings.revision, enabled: decoyEnable.checked,
+      prefix: decoyPrefix.value.trim(), level: decoyLevel.value, intensity: decoyIntensity.value};
+  }
+  function decoyPreview() {
+    if (!decoyState) return;
+    const level = decoyLevel.value, monitor = level === "monitor";
+    byID("decoy-custom").hidden = !decoyState.customAvailable || level !== "interactive";
+    if (byID("decoy-custom").hidden && decoyIntensity.value === "custom") decoyIntensity.value = "medium";
+    decoyIntensity.disabled = monitor;
+    const draft = decoyDraft(), s = decoyState.settings;
+    const changed = Object.keys(draft).some(k => draft[k] !== s[k]);
+    byID("decoy-apply").disabled = !changed || !draft.prefix || (!draft.enabled && !s.prefix);
+    let note = monitor ? "Record visits and return a local 404. Intensity applies to interactive and guarded levels." :
+      "Serve synthetic pages and challenges. Higher intensity adds work and longer delays within server limits.";
+    if (level === "guarded") {
+      const {distinct, pause, session} = decoyState.limits[draft.intensity];
+      note = "Interactive plus a " + session + "s session cooldown. After " + distinct +
+        " distinct missing or denied public paths in 60s, all visitors sharing that IP can be limited for " + pause + "s.";
+    } else {
+      if (decoyState.cooldownSeconds) note += " The server’s " + decoyState.cooldownSeconds + "s session cooldown stays in effect.";
+      if (!decoyState.canGuard) note += " Guarded requires HTTPS and enforcement.";
+    }
+    if (!draft.enabled && s.enabled) note = "Applying will switch off the decoy responses. The directory will keep returning local 404s.";
+    put("decoy-impact", note);
+    byID("decoy-impact").classList.toggle("warning", level === "guarded" && draft.enabled);
+  }
+  decoyForm.oninput = () => { decoyNotice(""); decoyPreview(); };
+  function decoyReport() {
+    if (!decoyState) return;
+    const report = decoyState.analytics;
+    const filter = byID("decoy-filter").value;
+    const group = report[filter];
+    const values = [["Decoy requests", number(group.hits)], ["Solved / answers", number(group.solved) + " / " + number(group.attempts)],
+      ["Highest stage", group.maxStage ? number(group.maxStage) : "—"], ["Capacity limits", number(group.limited)]];
+    byID("decoy-numbers").replaceChildren(...values.map(([title, value]) => {
+      const pair = element("div");
+      pair.append(element("dt", title), element("dd", value));
+      return pair;
+    }));
+    const bars = [];
+    for (const [key, label] of Object.entries(decoyNames)) {
+      const count = group.endpoints?.[key] || 0;
+      if (!count && !decoyLabels[key]) continue;
+      const line = element("div"), bar = element("progress");
+      bar.max = Math.max(1, group.hits);
+      bar.value = count;
+      bar.setAttribute("aria-label", label + " share of visits");
+      line.append(element("span", label), bar, element("strong", number(count)));
+      bars.push(line);
+    }
+    byID("decoy-chart").replaceChildren(...bars);
+    put("decoy-agents", number(report.artex) + " ARTEX · " + number(report.norma) + " Norma" +
+      (report.otherAI ? " · " + number(report.otherAI) + " other AI" : "") +
+      (filter === "all" ? " · " + number(report.all.hits - report.agents.hits) + " unlabelled" : ""));
+    const entries = (report.recent || []).filter(e => filter === "all" || e.family !== "unlabelled").slice(0, 8);
+    if (!entries.length) {
+      byID("decoy-recent").replaceChildren(empty(group.hits ? "No matches in the latest 48 visits." : "No matching visits in the last 15 minutes."));
+      return;
+    }
+    const body = table("decoy-recent", ["Time", "Client signal", "Method", "Endpoint", "Outcome", "Stage", "HTTP"]);
+    for (const e of entries) {
+      const tone = e.outcome === "solved" ? "good" : ["rejected", "limited", "refused"].includes(e.outcome) ? "warn" : "";
+      row(body, [clock(e.at), clientNames[e.family], e.method, decoyNames[e.endpoint],
+        element("span", e.outcome, "badge " + tone), e.stage || "—", e.status]);
+    }
+  }
+  byID("decoy-filter").onchange = decoyReport;
+  function renderDecoys(data) {
+    const state = data.decoys;
+    byID("decoys").hidden = byID("decoy-nav").hidden = !state || !state.managed;
+    if (!state?.managed) return;
+    const s = state.settings, previous = decoyState?.settings;
+    decoyState = state;
+    if (!previous || previous.revision !== s.revision) {
+      decoyEnable.checked = s.enabled;
+      decoyPrefix.value = s.prefix;
+      decoyLevel.value = s.level;
+      decoyIntensity.value = s.intensity;
+      if (previous) decoyNotice("Settings changed in another session. The current values are shown.", true);
+    }
+    badge("decoy-state", s.enabled ? "On · " + s.level + (s.level === "monitor" ? "" : " · " + s.intensity) : "Off", s.enabled ? "good" : "");
+    decoyForm.disabled = paused;
+    decoyPrefix.readOnly = Boolean(s.prefix);
+    byID("decoy-guarded").disabled = !state.canGuard;
+    put("decoy-directory", s.prefix ? "This directory stays reserved when switched off." :
+      "Choose an unused directory. Aegis will intercept every path under it, even after you switch decoys off.");
+    put("decoy-storage", state.persistent ? "Settings are saved on this instance." :
+      "Changes expire on restart. Configure dashboard.decoyFile to keep them.");
+    const connected = data.providerSettings?.connected;
+    byID("decoy-suggest").disabled = !connected && !data.providerSettings?.managed;
+    put("decoy-suggest", connected || !data.providerSettings?.managed ? "Ask AI for settings" : "Connect AI provider");
+    put("decoy-provider", connected ? "AI uses one shared provider call with aggregate counts. Review the draft before applying." :
+      "Connect an AI provider in the dashboard for setup advice.");
+    put("decoy-fallback", number(data.metrics.signals?.decoy_probe_blocked) +
+      " public requests limited by Guarded since startup. This check works without a decoy visit.");
+    decoyPreview();
+    decoyReport();
+  }
+  function clearDecoys() {
+    decoyState = undefined;
+    decoyForm.disabled = true;
+    decoyEnable.checked = false;
+    decoyPrefix.value = "";
+    decoyLevel.value = "interactive";
+    decoyIntensity.value = "medium";
+    byID("decoy-filter").value = "all";
+    for (const id of ["state", "numbers", "chart", "agents", "fallback", "recent", "notice", "directory", "impact", "storage", "provider"]) put("decoy-" + id, "");
+  }
+  async function updateDecoys(suggest) {
+    if (!csrfToken || paused || !decoyState || decoyForm.disabled) return;
+    if (Date.now() >= sessionDeadline) return logout("Your session expired. Sign in again.");
+    const draft = decoyDraft();
+    stop();
+    const controller = new AbortController();
+    pending = controller;
+    challengeButton.disabled = checkButton.disabled = byID("pause").disabled = true;
+    reviewControls(false);
+    decoyNotice(suggest ? "Requesting a recommendation…" : "Saving changes…");
+    const timeout = setTimeout(() => controller.abort(), suggest ? 20000 : 7000);
+    try {
+      const headers = {"X-Aegis-CSRF-Token": csrfToken};
+      if (!suggest) headers["Content-Type"] = "application/json";
+      const response = await fetch(suggest ? "/api/decoys/suggest" : "/api/decoys", {
+        ...requestOptions, method: "POST", headers, signal: controller.signal, body: suggest ? undefined : JSON.stringify(draft)
+      });
+      if (pending !== controller) return;
+      if (response.status === 401 || response.status === 403) return signout("Your session was rejected. Sign in again.");
+      if (!response.ok) {
+        const error = await response.json();
+        if (pending === controller) decoyNotice(error.error || "Check your settings and try again.", true);
+      } else if (suggest) {
+        const advice = await response.json();
+        if (pending !== controller) return;
+        decoyLevel.value = advice.level;
+        decoyIntensity.value = advice.intensity;
+        decoyPreview();
+        decoyNotice("AI draft · " + advice.level + " / " + advice.intensity + ". " + adviceNotes[advice.reason] +
+          (draft.enabled ? " Review before applying." : " Check the directory and enable decoys to apply."));
+      } else {
+        decoyState = undefined;
+        decoyNotice("Changes applied on this instance.");
+      }
+    } catch {
+      if (pending === controller) decoyNotice(suggest ? "No recommendation received." : "Could not confirm the change. Check the current values.", true);
+    } finally {
+      clearTimeout(timeout);
+      if (pending === controller) {
+        pending = null;
+        byID("pause").disabled = false;
+        repoButton();
+        refresh();
+      }
+    }
+  }
+  byID("decoy-suggest").onclick = () => {
+    if (providerSettings?.connected) updateDecoys(true);
+    else byID("provider-open").click();
+  };
+  byID("decoy-apply").onclick = () => updateDecoys(false);
+
+  const sandboxControls = byID("sandbox-controls"), sandboxDuration = byID("sandbox-duration");
+  const sandboxLabels = {
+    client_policy: "Client indicator", agent_cooldown: "Agent session cooldown", probing_cooldown: "Probing cooldown",
+    access_cooldown: "Access cooldown", route_group_cooldown: "Route group cooldown",
+    client_rate: "Client rate", site_rate: "Site rate", route_client_rate: "Route client rate",
+    route_sustained_rate: "Sustained route rate", route_aggregate_rate: "Combined route rate",
+    route_group_client_rate: "Group client rate", route_group_aggregate_rate: "Combined group rate",
+    scraping_cooldown: "Reading cooldown", scraping_pacing: "Reading pace", scraping_pause: "Reading pause",
+    scraping_challenge: "Reading verification", ai_cooldown: "AI cooldown", ai_pacing: "AI pacing"
+  };
+  const sandboxRoute = id => id === "(site)" ? "Site default" : id;
+  const sandboxRule = id => sandboxLabels[id] || readable(id);
+  const modeName = mode => mode === "sandbox" ? "Sandbox" : mode === "enforce" ? "Enforcing" : "Observing";
+  let sandboxState, sandboxRange = "hours", sandboxSelection;
+  function sandboxWindow() {
+    const all = sandboxState[sandboxRange];
+    const selected = all.find(b => b.start === sandboxSelection);
+    const buckets = selected ? [selected] : all;
+    const from = Date.parse(buckets[0].start);
+    const to = Date.parse(buckets.at(-1).start) + (sandboxRange === "hours" ? 3600000 : 86400000);
+    const recent = sandboxState.recent.filter(e => Date.parse(e.at) >= from && Date.parse(e.at) < to);
+    return {buckets, recent};
+  }
+  function sandboxBreakdown(key, buckets, label) {
+    const counts = new Map();
+    for (const bucket of buckets) {
+      for (const [id, n] of Object.entries(bucket[key] || {})) counts.set(id, (counts.get(id) || 0) + n);
+    }
+    const rows = Array.from(counts).sort((a, b) => b[1] - a[1]).map(([id, count]) => {
+      const line = element("div", undefined, "reason");
+      line.append(element("span", label(id)), element("strong", number(count)));
+      return line;
+    });
+    byID("sandbox-" + key).replaceChildren(...(rows.length ? rows : [empty("No projected blocks.")]));
+  }
+  const sandboxDate = new Intl.DateTimeFormat("en-GB", {day: "numeric", month: "short", timeZone: "UTC"});
+  function sandboxTime(start, hourly) {
+    return sandboxDate.format(new Date(start)) + (hourly ? " " + start.slice(11, 13) + ":00" : "");
+  }
+  function sandboxChart(all, hourly) {
+    const chart = byID("sandbox-chart"), axis = byID("sandbox-axis");
+    const peak = Math.max(...all.map(b => b.reviewed));
+    if (!peak) {
+      chart.replaceChildren(empty(sandboxState.active ? "Waiting for the first public request." :
+        "Start sandbox mode to see which requests your policy would block."));
+      axis.replaceChildren();
+      return;
+    }
+    // Reuse each button while polling so keyboard focus stays on the selected interval.
+    if (chart.childElementCount !== all.length) {
+      chart.replaceChildren(...all.map(() => {
+        const button = element("button");
+        button.type = "button";
+        const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+        svg.setAttribute("viewBox", "0 0 10 1000");
+        svg.setAttribute("preserveAspectRatio", "none");
+        svg.setAttribute("aria-hidden", "true");
+        for (const kind of ["reviewed", "wouldBlock"]) {
+          const rect = document.createElementNS(svg.namespaceURI, "rect");
+          rect.setAttribute("class", kind);
+          rect.setAttribute("width", "10");
+          svg.append(rect);
+        }
+        button.append(svg);
+        button.onclick = () => {
+          sandboxSelection = sandboxSelection === button.value ? undefined : button.value;
+          sandboxReport();
+        };
+        return button;
+      }));
+    }
+    all.forEach((b, i) => {
+      const button = chart.children[i];
+      button.value = b.start;
+      button.setAttribute("aria-pressed", String(b.start === sandboxSelection));
+      button.title = sandboxTime(b.start, hourly) + " UTC · " + number(b.reviewed) + " reviewed · " + number(b.wouldBlock) + " would block";
+      button.setAttribute("aria-label", button.title);
+      for (const rect of button.firstChild.children) {
+        const count = b[rect.getAttribute("class")];
+        const height = count ? Math.max(10, Math.round(count / peak * 1000)) : 0;
+        rect.setAttribute("height", height);
+        rect.setAttribute("y", 1000 - height);
+      }
+    });
+    const ticks = hourly ? [0, 6, 12, 18, 23] : [0, 1, 2, 3, 4, 5, 6];
+    axis.replaceChildren(...ticks.map(i => element("span", hourly ? all[i].start.slice(11, 16) : sandboxTime(all[i].start, false))));
+  }
+  function sandboxReport() {
+    if (!sandboxState) return;
+    const hourly = sandboxRange === "hours", all = sandboxState[sandboxRange];
+    if (!all.some(b => b.start === sandboxSelection)) sandboxSelection = undefined;
+    const {buckets, recent} = sandboxWindow();
+    const reviewed = buckets.reduce((n, b) => n + b.reviewed, 0);
+    const blocked = buckets.reduce((n, b) => n + b.wouldBlock, 0);
+    put("sandbox-reviewed", number(reviewed));
+    put("sandbox-blocked", number(blocked));
+    put("sandbox-share", reviewed ? (100 * blocked / reviewed).toFixed(1) + "%" : "—");
+    for (const range of ["hours", "days"]) byID("sandbox-" + range).setAttribute("aria-pressed", String(range === sandboxRange));
+    byID("sandbox-reset").hidden = !sandboxSelection;
+    byID("sandbox-export").disabled = !reviewed;
+    sandboxChart(all, hourly);
+    const interval = sandboxSelection ? sandboxTime(sandboxSelection, hourly) :
+      sandboxTime(all[0].start, hourly) + " – " + sandboxTime(all.at(-1).start, hourly);
+    put("sandbox-interval", interval + " UTC" + (!reviewed && !sandboxSelection ? "" : sandboxSelection ? " · Selected " + (hourly ? "hour" : "day") :
+      " · Current interval in progress. Select a bar for details."));
+    byID("sandbox-details").hidden = !reviewed && !sandboxSelection;
+    sandboxBreakdown("rules", buckets, sandboxRule);
+    sandboxBreakdown("routes", buckets, sandboxRoute);
+    if (recent.length) {
+      const body = table("sandbox-recent", ["Time (UTC)", "Method", "Route", "Client signal", "Rule"]);
+      for (const e of recent.slice(0, 6)) row(body, [sandboxTime(e.at, false) + " " + e.at.slice(11, 19), e.method,
+        sandboxRoute(e.route), clientNames[e.family], sandboxRule(e.rule)]);
+    } else {
+      byID("sandbox-recent").replaceChildren(empty(blocked ? "No recent samples remain for this interval." : "No matching requests in this interval."));
+    }
+  }
+  for (const range of ["hours", "days", "reset"]) byID("sandbox-" + range).onclick = () => {
+    if (range !== "reset") sandboxRange = range;
+    sandboxSelection = undefined;
+    sandboxReport();
+  };
+  byID("sandbox-export").onclick = () => {
+    if (sandboxState) downloadJSON("aegis-sandbox-" + sandboxRange + ".json", {interval: sandboxRange, ...sandboxWindow()});
+  };
+  function renderSandbox(state) {
+    byID("sandbox").hidden = byID("sandbox-nav").hidden = !state;
+    sandboxControls.disabled = paused || !state;
+    const changed = JSON.stringify(state) !== JSON.stringify(sandboxState);
+    sandboxState = state;
+    if (!state || !changed) return;
+    badge("sandbox-state", state.active ? "Sandbox active" : "Off · Enforcing", state.active ? "warn" : "good");
+    sandboxDuration.hidden = state.active;
+    put("sandbox-toggle", state.active ? "Restore enforcement" : "Start sandbox");
+    put("sandbox-status", state.active ? "Enforcement resumes " + new Date(state.until).toLocaleString("en-GB",
+      {day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"}) + " local time" :
+      "Preview the effect of public rules on live traffic");
+    byID("sandbox-storage").classList.toggle("warning", state.saveFailed);
+    put("sandbox-storage", (state.saveFailed ? "History could not be saved. Check dashboard.sandboxFile. " :
+      state.persistent ? "Hourly totals are saved on this instance. " : "Totals clear on restart. ") +
+      "Only the latest 64 matches stay in memory. Restarting Aegis restores enforcement.");
+    sandboxReport();
+  }
+  function clearSandbox() {
+    renderSandbox(undefined);
+    sandboxSelection = undefined;
+    sandboxRange = "hours";
+    sandboxDuration.value = "24";
+    for (const id of ["status", "state", "notice", "reviewed", "blocked", "share", "chart", "axis", "interval",
+      "rules", "routes", "recent", "storage"]) put("sandbox-" + id, "");
+  }
+  byID("sandbox-toggle").onclick = async () => {
+    if (!csrfToken || paused || sandboxControls.disabled || !sandboxState) return;
+    if (Date.now() >= sessionDeadline) return logout("Your session expired. Sign in again.");
+    const hours = sandboxState.active ? 0 : Number(sandboxDuration.value);
+    const body = JSON.stringify({revision: sandboxState.revision, hours});
+    stop();
+    const controller = new AbortController();
+    pending = controller;
+    challengeButton.disabled = checkButton.disabled = byID("pause").disabled = true;
+    reviewControls(false);
+    put("sandbox-notice", hours ? "Starting sandbox…" : "Restoring enforcement…");
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    try {
+      const response = await fetch("/api/sandbox", {...requestOptions, method: "POST", body, signal: controller.signal,
+        headers: {"X-Aegis-CSRF-Token": csrfToken, "Content-Type": "application/json"}});
+      if (pending !== controller) return;
+      if (response.status === 401 || response.status === 403) return signout("Your session was rejected. Sign in again.");
+      if (response.ok) {
+        put("sandbox-notice", "");
+        if (hours) {
+          sandboxRange = hours === 168 ? "days" : "hours";
+          sandboxSelection = undefined;
+        }
+      } else put("sandbox-notice", response.status === 409 ? "Mode changed in another session. Review the latest state." : "Could not change sandbox mode.");
+    } catch {
+      if (pending === controller) put("sandbox-notice", "Could not confirm the change. Check the current mode.");
+    } finally {
+      clearTimeout(timeout);
+      if (pending === controller) {
+        pending = null;
+        byID("pause").disabled = false;
+        repoButton();
+        refresh();
+      }
+    }
+  };
+
   function render(data) {
     const m = data.metrics;
     put("version", "Aegis " + data.version);
     put("since", "Since " + stamp(data.startedAt));
-    badge("mode", data.mode === "enforce" ? "Enforcing" : "Observing", data.mode === "enforce" ? "good" : "warn");
+    badge("mode", modeName(data.mode), data.mode === "enforce" ? "good" : "warn");
     put("requests", number(m.requests));
     put("forwarded", number(m.forwarded));
     put("rejected", number(total(m.rejected)));
@@ -1120,12 +1534,14 @@
     samples = data.history || [];
     chart();
     local(m);
-    reviews(data.ai, data.protectionHealth);
+    reviews(data.ai, data.protectionHealth, data.sandbox?.active);
     providerStatus(data.providerSettings, data.ai);
     intelligence(data.intelligence);
     repository(data.repository);
     securityAssessment(data.defense);
     protection(data.protection, data.intelligence);
+    renderDecoys(data);
+    renderSandbox(data.sandbox);
     operations(data);
   }
   const links = document.querySelectorAll("nav a");
@@ -1176,6 +1592,7 @@
     clearTimeout(timer);
     pending?.abort();
     pending = null;
+    decoyForm.disabled = sandboxControls.disabled = true;
     providerAccess(false);
   }
   function signout(error = "", focus = true) {
@@ -1188,6 +1605,8 @@
     providerDialog.close();
     providerForm.reset();
     providerSettings = null;
+    clearDecoys();
+    clearSandbox();
     providerNotice("");
     put("provider-summary", "");
     put("provider-cost", "");
@@ -1594,6 +2013,7 @@
       if (byID("workspace").hidden) logout("Cannot reach the dashboard. Try again.");
       else {
         providerAccess(false);
+        decoyForm.disabled = sandboxControls.disabled = true;
         challengeButton.disabled = true;
         reviewControls(false);
         connection("Stale · retrying");

@@ -1,0 +1,11 @@
+{
+  "clientIndicators": {
+    "artexAssessment": "block",
+    "artexEnrich": "block",
+    "artexFramework": "block"
+  },
+  "agentCanary": {
+    "paths": ["/archive-preview"],
+    "cooldownSeconds": 30
+  }
+}

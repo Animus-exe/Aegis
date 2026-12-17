@@ -4,7 +4,7 @@ set -euo pipefail
 set +x
 umask 077
 
-version=0.22.0
+version=0.23.0
 base_url="https://github.com/Animus-exe/Aegis/releases/download/v$version"
 source_build=false
 preview=false
@@ -66,10 +66,10 @@ else
     case $(uname -m) in
         x86_64|amd64)
             arch=amd64
-            digest=6945b89f717e4dbe1b12215c8a89d9cb0c5a98866802acb5525f25379df2fa9d ;;
+            digest=6f796f4868286c8371d6f1dad5d0ca8d1582bdc11748a43e9ebbae10032ed384 ;;
         aarch64|arm64)
             arch=arm64
-            digest=7dfb785a098ad6606064ef2cf65b1b759f6c41bbf8175fd3877a596b7960eb47 ;;
+            digest=8d552571c884c99bea49c0ae34f97900573466c47a49ff78d33e297e123c71df ;;
         *) die 'Available Linux downloads support x86-64 and ARM64.' ;;
     esac
     package="aegis-$version-linux-$arch"
@@ -93,7 +93,8 @@ public=$(ask 'Public HTTPS site (e.g. https://shop.example.org):')
 [[ $public == [Hh][Tt][Tt][Pp][Ss]://* ]] || die 'Enter a public HTTPS origin such as https://shop.example.org.'
 origin=$(ask 'Private application URL [http://127.0.0.1:8080]:' http://127.0.0.1:8080)
 args=(--init-autonomous --public "$public" --upstream "$origin" --app-auth
-      --dashboard-token /etc/aegis/dashboard.token)
+      --dashboard-token /etc/aegis/dashboard.token
+      --decoy-file /var/lib/aegis/decoys.json --sandbox-file /var/lib/aegis/sandbox.json)
 if "$file_key"; then
     provider=$(ask 'AI provider (openai, claude, deepseek, compatible) [openai]:' openai)
     case $provider in
@@ -180,7 +181,7 @@ Aegis is running on 127.0.0.1:8787. Your public traffic has not changed.
 3. Run sudo nginx -t && sudo systemctl reload nginx and verify your site over HTTPS.
 
 Dashboard access requires /etc/aegis/dashboard.token and an SSH tunnel to 127.0.0.1:8788.
-Cutover and rollback guide: https://github.com/Animus-exe/Aegis/blob/v0.22.0/deploy/README.md#connect-nginx
+Cutover and rollback guide: https://github.com/Animus-exe/Aegis/blob/v0.23.0/deploy/README.md#connect-nginx
 NEXT
 if ! "$file_key"; then
     cat <<'AI'

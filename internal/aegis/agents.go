@@ -218,11 +218,11 @@ func (a *agentStatus) finish(outcome string, err error) {
 func (m *aiMonitor) reserveAdvisory(role int, now time.Time) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	a := &m.agents[role]
+	a := m.advisoryStats(role)
 	if m.provider == nil {
 		return a.skip("paused")
 	}
-	if m.repository || m.investigating || len(m.running) >= aiConcurrency || len(m.jobs) != 0 {
+	if m.advisory != nil || len(m.running) >= aiConcurrency || len(m.jobs) != 0 {
 		return a.skip("busy")
 	}
 	if reason := m.reserveCall(advanceClock(&m.last, now)); reason != "" {
@@ -259,8 +259,8 @@ func (m *aiMonitor) finishAdvisory(role int, now time.Time, err error) bool {
 			outcome = "timeout"
 		}
 	}
-	m.agents[role].Active = 0
-	m.agents[role].finish(outcome, err)
+	m.advisoryStats(role).Active = 0
+	m.advisoryStats(role).finish(outcome, err)
 	m.notify()
 	return current
 }

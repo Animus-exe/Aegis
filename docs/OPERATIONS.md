@@ -71,9 +71,9 @@ A blocked request returns HTTP 403 with `client_policy` in enforcement mode. Pri
 
 Use Aegis 0.22.0 or newer for `artexFramework` and `agentCanary`. Validate the configuration with `--check-server` before restarting the service.
 
-The `artexFramework` setting uses selected product identifiers and the presence of two header names from [ThreatDefence’s WAF catalogue](https://github.com/ThreatDefence/agentic-attack-detections/blob/main/waf/signatures.yaml). Aegis checks whole product tokens where possible to reduce collisions. The dashboard distinguishes family labels (`artex_framework`) from header names (`artex_header`). It counts each signal at most once per request. Treat these as clues. Aegis neither downloads feeds at runtime nor bans reported addresses. Older configurations observe these additional matches until you set `clientIndicators.artexFramework` to `"block"`.
+The `artexFramework` setting uses selected product identifiers and the presence of two header names from [ThreatDefence’s WAF catalogue](https://github.com/ThreatDefence/agentic-attack-detections/blob/main/waf/signatures.yaml). Aegis checks whole product tokens where possible to reduce collisions. Aegis 0.23.0 also recognizes the ARTEX-Ultra product label. The dashboard distinguishes family labels (`artex_framework`) from header names (`artex_header`). It counts each signal at most once per request. Treat these as clues. Aegis neither downloads feeds at runtime nor bans reported addresses. Older configurations observe these additional matches until you set `clientIndicators.artexFramework` to `"block"`.
 
-[Thinkst’s experiment](https://blog.thinkst.com/2026/12/ask-artex-to-shut-itself-down.html) inspired a local decoy option. Choose a path that your application, crawlers and integrations never use. Aegis only reacts when a client requests the path. It does not publish links, instruct a visiting agent or collect its task. Merge these fields into the existing configuration, preserving your other settings.
+[Thinkst’s experiment](https://blog.thinkst.com/2026/12/ask-artex-to-shut-itself-down.html) inspired a passive local decoy option. Choose a path that your application, crawlers and integrations never use. Aegis only reacts when a client requests the path. Passive decoys serve only a local 404. Merge these fields into the existing configuration, preserving your other settings.
 
 ```json
 {
@@ -96,6 +96,20 @@ For a new autonomous profile, adding `--agent-canary /.well-known/intent` to `--
 - **Session limits.** With HTTPS and `mode: enforce`, a reserved hit or a blocked ARTEX indicator on a public request starts a 1–300 second cooldown. Omit the paths to use indicators alone. Omit the cooldown or set it to zero with paths to reserve them without session limits. Explicit cross-origin and speculative fetches do not start a limit. The shared Norma label alone never starts one.
 - **Scope.** Subsequent ordinary public requests carrying the same signed `__Host-aegis-visit` cookie receive 429 with `Retry-After`. Repeat hits do not extend the timer. The limit stays in that Aegis process and grants no access. It cannot follow clients that drop the cookie. Private authorization remains independent. If the table reaches `maxTrackedClients`, look for `agent_table_full`. There is no fallback IP ban.
 - **Review.** The dashboard summarizes retained signals from the last 15 minutes. `agent_canary` records the reserved hit. `artex_canary_match` appears once when a blocked ARTEX signal and a decoy hit share the same signed session in one cooldown. Neither proves client identity. These events omit raw paths, query strings, header values and cookies. Review separate proxy and application logging settings.
+
+### Dashboard decoy controls
+
+Open **Decoys** on a public site. Choose an unused directory, enable decoys and select **Apply changes**. Start with Monitor to record requests and return local 404s. Interactive serves generated responses. Guarded adds temporary limits on HTTPS sites in enforcement mode. Its independent address limit can affect visitors sharing a public IP. Review the [thresholds, data fields and restart behavior](../honey/README.md#dashboard-setup) before using it. Disabling a saved mount keeps the directory reserved. A client can ignore decoy URLs entirely.
+
+**Ask AI for settings** sends one numeric summary to the connected provider, subject to the shared budget. The operator chooses the directory and approves the change. Dashboard changes are per instance. The guided installer enables persistence through `dashboard.decoyFile`. If that field is absent, settings revert to static configuration on restart. Activity counters reset on every restart.
+
+The authenticated `GET /api/status` includes `decoys.settings`, available limits and `decoys.analytics`. Use `POST /api/decoys/suggest` with an empty body for a draft. To apply, `POST /api/decoys` as JSON with the current `revision`, `enabled`, `prefix`, `level` and `intensity`. A 409 means refresh before editing again. Both POSTs require the dashboard origin and authentication. Browser sessions also require the CSRF token. Never expose the dashboard through the public proxy.
+
+### Interactive decoys
+
+Use Aegis 0.23.0 or newer for `agentCanary.decoys`. Merge [this example](../honey/methods/decoys.example.json) into the policy after choosing an unused directory. Aegis keeps the entire directory local and generates synthetic content. The [endpoint and settings guide](../honey/README.md#interactive-decoys) covers the original site-root paths, verification, crawler exclusions and resource limits. The existing cooldown and ARTEX correlation settings apply to these hits. The dashboard distinguishes the five endpoint types.
+
+For a directory that should return 404 throughout, use [`agentCanary.directories`](../honey/methods/directory.example.json) instead. The directory root and all children record `agent_canary_directory`. Exact paths, directories and interactive reservations share the 32-entry limit.
 
 ### Limit repeated access denials
 
@@ -183,7 +197,33 @@ ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8788:127.0.0.1:8788 operator@you
 
 Open [http://127.0.0.1:8788/](http://127.0.0.1:8788/) using that exact address and enter the token from the file. Cookies are shared across ports on the same host. Use a dedicated browser profile and avoid visiting other services on `127.0.0.1` in that profile. Sign out when finished.
 
-The dashboard can [manage a provider](#provider-settings-and-data), request repository checks and switch anonymous verification on eligible routes. Restarting clears sessions, counters and the recent activity chart. A local switch returns to the configured value. The [shared switch](COORDINATION.md#optional-shared-verification-switch) restores the saved decision on successful sync.
+The dashboard can [preview public traffic decisions](#sandbox-mode), [configure decoys](#dashboard-decoy-controls), [manage a provider](#provider-settings-and-data), request repository checks and switch anonymous verification on eligible routes. Restarting clears sessions, counters and the recent activity chart. A local switch returns to the configured value. The [shared switch](COORDINATION.md#optional-shared-verification-switch) restores the saved decision on successful sync.
+
+### Sandbox mode
+
+Aegis 0.23.0 provides a temporary sandbox in the private dashboard when `mode` is `enforce` and the instance serves public routes. It starts off. Keep application authorization in place and allow for increased origin traffic. A sandbox run **forwards real requests**, including allowed write methods. Application changes and provider calls can still occur. Use [offline simulation](simulation.md) to compare policies without involving the origin.
+
+1. Open **Sandbox**. Choose **24 hours** or **7 days**, then **Start sandbox**. The dashboard shows the deadline in your browser’s local time. The switch affects this instance only.
+2. Inspect the **Traffic timeline**. The **24 hours** view covers the current UTC hour and 23 previous hours. **7 days** covers today in UTC and six previous UTC dates. The current interval is partial. These views combine all runs in the displayed intervals. Changing the chart range leaves the deadline unchanged.
+3. Select a bar to filter the counts, rules, routes and recent matches. Choose **Clear selection** for the whole range. **Export JSON** downloads the displayed intervals and up to 64 retained matches in the selection. The table shows the latest six.
+4. Select **Restore enforcement** at any time. The deadline or a restart also restores enforcement. Closing the dashboard, signing out or pausing updates leaves the timer running. Rate budgets and cooldowns continue to evolve during the run and can take effect when it ends.
+
+**What counts**
+
+| Dashboard field | Meaning |
+| --- | --- |
+| Reviewed | Public requests Aegis forwarded during the sandbox window, including requests the application later denied. |
+| Would block | Forwarded requests that matched at least one enforcing client, rate, session, probing, reading or AI rule. Aegis attributes each request to its first such rule. An observe-only rule adds no projected block. |
+| Share | Would block divided by reviewed in the selected intervals. |
+| Recent matches | UTC time, method, configured route ID, client signal and rule. A client signal is a hint about the request. It cannot verify a sender’s identity. |
+
+Projected blocks appear in **Observed**. **Rejected** still records actual refusals. Private access, protected and unlisted paths, method restrictions, database exposure checks, input contracts and hard concurrency limits stay in force. Reserved decoys and verification submissions remain local. They do not contribute to the sandbox totals. Live traffic can change visitor behavior and subsequent decisions, so the figures are estimates.
+
+**History and privacy**
+
+By default the history lives in memory. The [guided installer](../deploy/README.md#save-sandbox-history) configures a private file for hourly aggregates. Aegis checkpoints changes every 30 seconds, on manual stop and at graceful shutdown. It retains up to 168 hourly totals per instance. Recent matches and the active switch always clear on restart. The sandbox omits IP addresses, raw paths, query strings, header values, cookies and bodies. Review application and proxy logs separately.
+
+If a save fails, the dashboard warns you and continues collecting in memory. You can still restore enforcement. Keep one history file per site and instance. Aegis checks the site and file permissions at startup and refuses to overwrite unexpected changes.
 
 ## Incident review
 

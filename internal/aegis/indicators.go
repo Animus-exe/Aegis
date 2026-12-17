@@ -21,7 +21,7 @@ func artexFrameworkProduct(product, ua string) bool {
 	switch name {
 	case "artex-readonly", "artex-pentest", "artex-audit", "artex-verify", "artex-spawn", "artex-worker", "antifox-enrich":
 		return hasVersion
-	case "artex-agent", "artex-authorized-pentest", "artex-auth-pentest", "artex-i21861-canary":
+	case "artex-ultra", "artex-agent", "artex-authorized-pentest", "artex-auth-pentest", "artex-i21861-canary":
 		return true
 	case "artex", "artexverify":
 		return version == "1.0"
@@ -51,6 +51,11 @@ func artexRuntimeLabel(product string) bool {
 // These are untrusted HTTP product identifiers. Count a signal once per
 // request even when a header is repeated. Never retain raw headers.
 func (g *guard) clientIndicator(h http.Header) (string, bool) {
+	action, blocked, _ := g.classifyClient(h)
+	return action, blocked
+}
+
+func (g *guard) classifyClient(h http.Header) (string, bool, string) {
 	p := g.config.ClientIndicators
 	var assessment, enrich, norma, framework bool
 	for _, value := range h.Values("User-Agent") {
@@ -89,6 +94,12 @@ func (g *guard) clientIndicator(h http.Header) (string, bool) {
 	// Presence only. Never inspect or retain a framework header value.
 	match(len(h.Values("X-Artx-Key")) > 0 || len(h.Values("X-Artex-Replay-Nonce")) > 0, p.ARTEXFramework, "artex_header")
 	artexBlocked := decision == "block"
+	family := "unlabelled"
+	if decision != "" {
+		family = "artex"
+	} else if norma && p.NormaWebFetch != "off" {
+		family = "norma"
+	}
 	match(norma, p.NormaWebFetch, "norma_webfetch")
-	return decision, artexBlocked
+	return decision, artexBlocked, family
 }

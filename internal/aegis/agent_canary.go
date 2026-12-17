@@ -2,20 +2,24 @@ package aegis
 
 import (
 	"errors"
-	"math"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"aegis/honey"
+	"aegis/honey/decoys"
 )
 
-// Paths are operator-reserved exact routes. A hit is a local policy signal,
-// never a verified tool identity. The proxy sends no content to an agent
-// other than its ordinary refusal and never requests a task description.
+// Reservations return the ordinary local 404 unless the operator explicitly
+// mounts synthetic responses. A hit alone cannot establish client identity.
 type AgentCanaryPolicy struct {
-	Paths           []string `json:"paths,omitempty"`
-	CooldownSeconds int      `json:"cooldownSeconds,omitempty"`
-	keys            map[string]bool
+	Decoys          *DecoyPolicy `json:"decoys,omitempty"`
+	Paths           []string     `json:"paths,omitempty"`
+	Directories     []string     `json:"directories,omitempty"`
+	CooldownSeconds int          `json:"cooldownSeconds,omitempty"`
+	matcher         honey.Matcher
 }
 
 func (p *AgentCanaryPolicy) UnmarshalJSON(data []byte) error {
@@ -23,8 +27,8 @@ func (p *AgentCanaryPolicy) UnmarshalJSON(data []byte) error {
 	if _, err := decodeObject(data, p); err != nil {
 		return err
 	}
-	if p.CooldownSeconds < 0 || p.CooldownSeconds > 300 || (p.CooldownSeconds == 0 && len(p.Paths) == 0) {
-		return errors.New("agentCanary requires reserved paths or a session cooldown of 1 to 300 seconds")
+	if p.CooldownSeconds < 0 || p.CooldownSeconds > 300 || (p.CooldownSeconds == 0 && p.Decoys == nil && len(p.Paths)+len(p.Directories) == 0) {
+		return errors.New("agentCanary requires reserved paths, directories, decoys or a session cooldown of 1 to 300 seconds")
 	}
 	return nil
 }
@@ -37,104 +41,139 @@ func (c *Config) compileAgentCanary() error {
 	if p.CooldownSeconds > 0 && !strings.HasPrefix(c.PublicOrigin, "https://") {
 		return errors.New("agentCanary.cooldownSeconds requires HTTPS")
 	}
-	if len(p.Paths) > 32 {
-		return errors.New("agentCanary allows at most 32 reserved paths")
+	paths, directories := p.Paths, p.Directories
+	if d := p.Decoys; d != nil {
+		if d.Level == "guarded" && !c.canGuardDecoys() {
+			return errors.New("guarded decoys require HTTPS and enforcement")
+		}
+		exact, dirs := decoys.Reservations(d.Prefix, d.ServeRobots)
+		paths = slices.Concat(paths, exact)
+		directories = slices.Concat(directories, dirs)
 	}
-	p.keys = make(map[string]bool, len(p.Paths))
-	for _, raw := range p.Paths {
-		path, target, err := canonicalTarget(raw)
-		if err != nil || path != target || strings.HasSuffix(path, "/") || len(path) > 256 {
-			return errors.New("agentCanary paths must be non-root paths up to 256 bytes without queries or trailing slashes")
-		}
-		key := pathKey(path)
-		if p.keys[key] || c.isDenied(path) {
-			return errors.New("agentCanary paths must be distinct and outside denied prefixes")
-		}
-		if r := c.matchRoute(path); r != nil && (r.Access == "private" || r.key == key || r.Contract != nil && r.Contract.Segments != nil) {
-			return errors.New("agentCanary cannot shadow a private route, route root or contracted path")
-		}
-		p.keys[key] = true
+	matcher, err := honey.Compile(paths, directories, c.canaryKey)
+	if err != nil {
+		return err
 	}
+	// Checking a directory root alone misses routes and denied prefixes
+	// nested beneath it. Check both directions before taking any traffic.
+	for _, denied := range c.denied {
+		if matcher.Match(denied) == honey.DirectoryHit {
+			return errors.New("agentCanary directory cannot contain a denied prefix")
+		}
+	}
+	for i := range c.Routes {
+		if matcher.Match(c.Routes[i].key) == honey.DirectoryHit {
+			return errors.New("agentCanary directory cannot contain a configured route")
+		}
+	}
+	p.matcher = matcher
 	return nil
+}
+
+func (c *Config) canaryKey(raw string) (string, error) {
+	path, target, err := canonicalTarget(raw)
+	if err != nil || path != target || strings.HasSuffix(path, "/") || len(path) > 256 {
+		return "", errors.New("agentCanary reservations must be non-root paths up to 256 bytes without queries or trailing slashes")
+	}
+	if c.isDenied(path) {
+		return "", errors.New("agentCanary cannot reserve denied paths")
+	}
+	key := pathKey(path)
+	if r := c.matchRoute(path); r != nil && (r.Access == "private" || r.key == key || r.Contract != nil && r.Contract.Segments != nil) {
+		return "", errors.New("agentCanary cannot shadow a private route, route root or contracted path")
+	}
+	return key, nil
 }
 
 type agentSessions struct {
 	mu     sync.Mutex
-	limits clientTable[agentLimit]
+	limits clientTable[honey.Cooldown]
 }
 
-type agentLimit struct {
-	until        time.Time
-	decoy, artex bool
+func newAgentSessions(maxClients int) *agentSessions {
+	return &agentSessions{limits: newClientTable[honey.Cooldown](maxClients)}
 }
 
-// Remember only a signed random visitor nonce. Repeated hits do not extend
-// an active timeout. Never substitute an IP address when identity is absent.
-func (a *agentSessions) apply(id string, now time.Time, hold time.Duration, decoy, artex bool) (retry int, signal string, paired bool) {
+func (a *agentSessions) retryAfter(id string, now time.Time) int {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.limits.rows[id].RetryAfter(now)
+}
+
+// Only the nonce from a signed visitor cookie can identify a session.
+func (a *agentSessions) record(id string, now time.Time, hold time.Duration, decoy, artex bool) (signal string, paired bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	limit, exists := a.limits.rows[id]
-	if !now.Before(limit.until) {
-		if hold == 0 {
-			return 0, "", false
-		}
-		if !exists && !a.limits.makeRoom(func(l agentLimit) bool { return !now.Before(l.until) }) {
-			return 0, "agent_table_full", false
-		}
-		limit = agentLimit{until: now.Add(hold)}
+	if !exists && !a.limits.makeRoom(func(l honey.Cooldown) bool { return l.RetryAfter(now) == 0 }) {
+		return "agent_table_full", false
+	}
+	started, paired := limit.Record(now, hold, decoy, artex)
+	a.limits.set(id, limit)
+	if started {
 		signal = "agent_session_limited"
 	}
-	if decoy || artex {
-		alreadyPaired := limit.decoy && limit.artex
-		limit.decoy = limit.decoy || decoy
-		limit.artex = limit.artex || artex
-		paired = limit.decoy && limit.artex && !alreadyPaired
-		a.limits.set(id, limit)
-	}
-	return int(math.Ceil(limit.until.Sub(now).Seconds())), signal, paired
+	return signal, paired
 }
 
 // Reserve canaries even in observation mode, just like unlisted paths.
 // Only enforce-mode public traffic can start or receive a session limit.
-func (g *guard) agentControl(w http.ResponseWriter, r *http.Request, path string, artexBlocked bool, route *Route) bool {
-	p := g.config.AgentCanary
+func (g *guard) agentControl(w http.ResponseWriter, r *http.Request, client, path string, artexBlocked bool, route *Route, rt *decoyRuntime, family string, trial *sandboxTrial) bool {
+	p := rt.policy
 	if p == nil {
 		return false
 	}
-	hit := len(p.keys) > 0 && p.keys[pathKey(path)]
-	if hit {
-		g.signalRoute("agent_canary", route)
+	var key, kind, code string
+	if p.Decoys != nil || len(p.Paths)+len(p.Directories) != 0 {
+		key = pathKey(path)
+		code = p.matcher.Match(key)
+		if d := p.Decoys; d != nil && code != "" {
+			kind = decoys.Lookup(d.key, key, d.ServeRobots)
+			if !rt.settings.Enabled && (kind != "" || d.key != "/" && covers(d.key, key)) {
+				g.refuse(w, http.StatusNotFound, "route_not_found", 0, route)
+				return true
+			}
+			if kind != "" {
+				code = kind
+			}
+		}
 	}
-	if g.agentSessions != nil {
+	hit := code != "" && kind != decoys.Robots
+	if hit {
+		g.signalRoute(code, route)
+	}
+	if g.agentSessions != nil && rt.hold > 0 {
 		now := g.now()
 		id := g.visitors.read(r.Header, now)
 		if hit || artexBlocked {
-			// Ignore browser cross-site navigations and speculative fetches
-			// for session penalties. The triggering request still stops here.
-			site := r.Header.Get("Sec-Fetch-Site")
-			origin := r.Header.Get("Origin")
-			if (site == "" || site == "none" || site == "same-origin") &&
-				(origin == "" || origin == g.config.PublicOrigin) &&
-				r.Header.Get("Purpose") == "" && r.Header.Get("Sec-Purpose") == "" {
+			if honey.Eligible(r.Header, g.config.PublicOrigin) {
 				if id == "" {
 					id = g.visitors.issue(w.Header(), now)
 				}
-				_, signal, paired := g.agentSessions.apply(id, now, time.Duration(p.CooldownSeconds)*time.Second, hit, artexBlocked)
+				signal, paired := g.agentSessions.record(id, now, time.Duration(rt.hold)*time.Second, hit, artexBlocked)
 				g.signalRoute(signal, route)
 				if paired {
 					g.signalRoute("artex_canary_match", route)
 				}
 			}
 		} else if id != "" {
-			if retry, _, _ := g.agentSessions.apply(id, now, 0, false, false); retry > 0 {
+			if retry := g.agentSessions.retryAfter(id, now); retry > 0 && !trial.wouldBlock("agent_cooldown") {
 				g.refuse(w, http.StatusTooManyRequests, "agent_cooldown", retry, route)
 				return true
 			}
 		}
 	}
-	if hit {
-		g.refuse(w, http.StatusNotFound, "route_not_found", 0, route)
-		return true
+	if code == "" {
+		return false
 	}
-	return false
+	status, outcome, stage := http.StatusNotFound, "", 0
+	if kind != "" && rt.server != nil {
+		status, outcome, stage = g.serveDecoy(w, r, client, key, kind, route, rt.server)
+	} else {
+		g.refuse(w, http.StatusNotFound, "route_not_found", 0, route)
+	}
+	if hit && g.decoys.analytics != nil {
+		g.decoys.analytics.record(g.now(), code, decoyFamily(family, r.Header), r.Method, status, outcome, stage)
+	}
+	return true
 }

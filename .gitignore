@@ -13,6 +13,7 @@
 *.json
 !/examples/config.server.example.json
 !/examples/policy.example.json
+!/honey/methods/*.example.json
 .env
 .env.*
 *.token

@@ -35,6 +35,8 @@ type guard struct {
 	scraping         *scrapeDetector
 	visitors         *visitorSigner
 	agentSessions    *agentSessions
+	decoys           decoyControl
+	sandbox          *sandboxTimeline
 	violations       *violationTracker
 	now              func() time.Time
 	timeout          time.Duration
@@ -84,11 +86,25 @@ func newGuard(c *Config) (*guard, error) {
 		ai: newAIMonitor(c.effectiveProvider(secrets), counts, secrets.key), dashboardDigest: secrets.dashboard,
 		now: time.Now, timeout: timeout, transport: transport, counters: counts,
 		access: newAccessTracker(c), scraping: newScrapeDetector(c), violations: newViolationTracker(c)}
+	g.sandbox, err = c.loadSandbox(context.Background(), g.now())
+	if err != nil {
+		return nil, err
+	}
 	if g.scraping != nil {
 		g.visitors = g.scraping.visitors
 	}
-	if c.AgentCanary != nil && c.AgentCanary.CooldownSeconds > 0 && c.Mode == "enforce" {
-		g.agentSessions = &agentSessions{limits: newClientTable[agentLimit](c.MaxTrackedClients)}
+	if c.AgentCanary != nil || c.Dashboard != nil {
+		rt, err := c.loadDecoyRuntime(context.Background(), timeout, &g.decoys.pool)
+		if err != nil {
+			return nil, err
+		}
+		g.decoys.current.Store(rt)
+		if c.Dashboard != nil {
+			g.decoys.analytics = new(decoyAnalytics)
+		}
+	}
+	if c.canGuardDecoys() && (c.publicDashboard() || c.AgentCanary != nil && (c.AgentCanary.CooldownSeconds > 0 || c.AgentCanary.Decoys != nil && c.AgentCanary.Decoys.Level == "guarded")) {
+		g.agentSessions = newAgentSessions(c.MaxTrackedClients)
 	}
 	if g.visitors == nil && (g.agentSessions != nil || c.AI != nil && c.AI.SessionCookie || g.access.usesSessions() || g.limits.probeSessions.rows != nil) {
 		g.visitors = newVisitorSigner()
@@ -146,6 +162,10 @@ func accessToken(h http.Header) string {
 
 func (g *guard) refuse(w http.ResponseWriter, status int, reason string, retry int, route *Route) {
 	g.record(reason, true, route)
+	writeRefusal(w, status, reason, retry)
+}
+
+func writeRefusal(w http.ResponseWriter, status int, reason string, retry int) {
 	h := w.Header()
 	h.Set("Content-Type", "application/json")
 	h.Set("Cache-Control", "no-store")
@@ -171,7 +191,8 @@ func probeKey(client string, route *Route) string {
 	return client
 }
 
-func (g *guard) miss(a probeAttempt, path string) {
+func (g *guard) miss(a probeAttempt, client, path string) {
+	a.shield.denied(g, client, path)
 	if a.address == "" {
 		return // A shadow retry would have stopped before reaching the origin.
 	}
@@ -258,7 +279,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	private := route != nil && route.Access == "private"
-	indicator, artexBlocked := g.clientIndicator(r.Header)
+	indicator, artexBlocked, family := g.classifyClient(r.Header)
 	var token string
 	if private {
 		token = accessToken(r.Header)
@@ -269,10 +290,15 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Private authorization stays independent of public session controls.
-	if !private && g.agentControl(w, r, path, artexBlocked, tracked) {
+	var trial *sandboxTrial
+	if !private && g.sandbox != nil {
+		trial = g.sandbox.begin(g.now())
+	}
+	rt := g.decoys.current.Load()
+	if !private && rt != nil && g.agentControl(w, r, client, path, artexBlocked, tracked, rt, family, trial) {
 		return
 	}
-	if indicator == "block" {
+	if indicator == "block" && !trial.wouldBlock("client_policy") {
 		reject(http.StatusForbidden, "client_policy")
 		return
 	}
@@ -289,21 +315,32 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !private {
 		// Even an isolated route must honor an existing site-wide cooldown.
 		probe = probeFor(client, visitor, route)
-		if retry := g.limits.probeRetry(client, probe, g.now()); retry > 0 {
-			if c.Mode == "enforce" {
+		if rt != nil && rt.shield != nil {
+			probe.shield = rt.shield
+			if retry := rt.shield.tracker.retryAfter(rt.shield.attempt(client), g.now()); retry > 0 && !trial.wouldBlock("probing_cooldown") {
+				g.signalRoute("decoy_probe_blocked", tracked)
 				g.refuse(w, 429, "probing_cooldown", retry, tracked)
 				return
 			}
-			g.record("probing_cooldown", false, tracked)
+		}
+		if retry := g.limits.probeRetry(client, probe, g.now()); retry > 0 {
+			if c.Mode == "enforce" {
+				if !trial.wouldBlock("probing_cooldown") {
+					g.refuse(w, 429, "probing_cooldown", retry, tracked)
+					return
+				}
+			} else {
+				g.record("probing_cooldown", false, tracked)
+			}
 			probe.address = ""
 		}
 		if c.Routes != nil && route == nil {
-			g.miss(probe, path)
+			g.miss(probe, client, path)
 			reject(404, "route_not_found")
 			return
 		}
 	}
-	access, ok := g.admitAccess(w, route, client, visitor)
+	access, ok := g.admitAccess(w, route, client, visitor, trial)
 	if !ok {
 		return
 	}
@@ -315,7 +352,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			reviewKey = g.ai.scopedIdentity(route, signedScope, visitor)
 		}
 		if g.ai.fullScope(reviewKey) {
-			if reason, retry := g.ai.admit(route, reviewKey, now); retry > 0 {
+			if reason, retry := g.ai.admit(route, reviewKey, now); retry > 0 && !trial.wouldBlock(reason) {
 				g.refuse(w, 429, reason, retry, route)
 				return
 			}
@@ -328,7 +365,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// An address alone cannot identify a visitor. Only substitute
 			// a retry response for a local refusal, never for a valid read.
 			if !g.ai.fullScope(reviewKey) && kind != "limit" && c.Mode == "enforce" {
-				if reason, retry := g.ai.admit(route, reviewKey, g.now()); retry > 0 {
+				if reason, retry := g.ai.admit(route, reviewKey, g.now()); retry > 0 && !trial.wouldBlock(reason) {
 					g.refuse(w, 429, reason, retry, route)
 					return true
 				}
@@ -343,7 +380,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if route != nil && !verify && !slices.Contains(route.Methods, r.Method) {
 		if !private {
 			g.violation(client, route, "method")
-			g.miss(probe, path)
+			g.miss(probe, client, path)
 			if evidence("method") {
 				return
 			}
@@ -353,17 +390,18 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if g.groupCooldown(w, client, route) {
+	if g.groupCooldown(w, client, route, trial) {
 		return
 	}
-	read, ok := g.admitRead(w, r, route, client, path)
+	read, ok := g.admitRead(w, r, route, client, path, trial)
 	if !ok {
 		return
 	}
-	release, reason, retry := g.limits.acquire(client, route, g.now(), c.isDenied(path))
+	release, reason, retry := g.limits.acquireTrial(client, route, g.now(), c.isDenied(path), trial)
 	if reason != "" {
 		switch reason {
 		case "protected_path":
+			probe.shield.denied(g, client, path)
 			if evidence("protected_path") {
 				return
 			}
@@ -389,7 +427,9 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			g.refuse(w, status, reason, retry, limited)
 			return
 		}
-		g.record(reason, false, limited)
+		if trial == nil {
+			g.record(reason, false, limited)
+		}
 	}
 	defer release()
 	// This form is consumed locally. It cannot reach an application route.
@@ -470,11 +510,11 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// A retry never skips the ordinary admission, credential, budget or
 	// contract checks. No upstream request or sleeping worker is needed.
 	if read.key != "" && (route.Scraping.BurstPause || route.Scraping.BurstChallenge) {
-		if (!route.Scraping.hasChallenge() || g.scraping.challengesEnabled()) && g.pauseRead(w, req, route, read, path, target) {
+		if (!route.Scraping.hasChallenge() || g.scraping.challengesEnabled()) && g.pauseRead(w, req, route, read, path, target, trial) {
 			return
 		}
 	}
-	g.forward(w, req, client, path, target, route, read, access, probe, reviewKey)
+	g.forward(w, req, client, path, target, route, read, access, probe, reviewKey, trial, family)
 }
 
 // ReverseProxy already removed hop-by-hop fields. Strip additional client
@@ -520,7 +560,7 @@ func preventResponseStorage(h http.Header) {
 	}
 }
 
-func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, target string, route *Route, read readAttempt, access accessAttempt, probe probeAttempt, reviewKey string) {
+func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, target string, route *Route, read readAttempt, access accessAttempt, probe probeAttempt, reviewKey string, trial *sandboxTrial, family string) {
 	dst, err := url.ParseRequestURI(target)
 	if err != nil {
 		g.refuse(w, 400, "invalid_target", 0, nil)
@@ -570,9 +610,10 @@ func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, ta
 				preventResponseStorage(h)
 			}
 			if res.StatusCode == 404 || res.StatusCode == 405 {
-				g.miss(probe, path)
+				g.miss(probe, client, path)
 				g.ai.record(route, reviewKey, path, "miss", g.now())
 			} else if res.StatusCode == 401 || res.StatusCode == 403 {
+				probe.shield.denied(g, client, path)
 				if access.address != "" {
 					triggered, full := g.access.denied(access, route.AccessProbing, path, g.now())
 					if triggered {
@@ -639,6 +680,7 @@ func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, ta
 			panic(failure)
 		}
 	}()
+	trial.forwarded(g, route, r.Method, family)
 	g.forwarded(route)
 	proxy.ServeHTTP(w, r)
 }

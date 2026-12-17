@@ -127,13 +127,13 @@ func (p *burstPause) finish(start time.Time) {
 	p.end, p.pending = time.Time{}, nil
 }
 
-func (g *guard) pauseRead(w http.ResponseWriter, r *http.Request, route *Route, a readAttempt, path, target string) bool {
+func (g *guard) pauseRead(w http.ResponseWriter, r *http.Request, route *Route, a readAttempt, path, target string, trial *sandboxTrial) bool {
 	p := route.Scraping
 	_, query, _ := strings.Cut(target, "?")
 	page := g.scraping.pageID(p, path, query)
 	pause, resumed, form := g.scraping.pauseAdmission(a, page, g.now(), target)
 	if form.remaining > 0 {
-		return g.challengeReading(w, r, route, form, target)
+		return g.challengeReading(w, r, route, form, target, trial)
 	}
 	if resumed {
 		g.signalRoute("scraping_resumed", route)
@@ -143,6 +143,9 @@ func (g *guard) pauseRead(w http.ResponseWriter, r *http.Request, route *Route, 
 	}
 	if g.config.Mode != "enforce" || p.Action != "throttle" {
 		g.record("scraping_pause", false, route)
+		return false
+	}
+	if trial.wouldBlock("scraping_pause") {
 		return false
 	}
 	// Only document requests receive a self-reloading page. Do not embed

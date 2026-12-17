@@ -45,11 +45,21 @@ sudo install -m 0644 deploy/aegis.service /etc/systemd/system/aegis.service
 sudo install -d -m 0750 -o root -g aegis /etc/aegis
 ```
 
+## Save dashboard decoy settings
+
+With Aegis 0.23.0, the private dashboard can [configure decoys](../honey/README.md#dashboard-setup) on sites with public routes. The guided installer sets `dashboard.decoyFile` to `/var/lib/aegis/decoys.json`. Decoys remain off until an operator enables them. For manual setup, add the same field to the existing `dashboard` object or use `--decoy-file /var/lib/aegis/decoys.json` with `--dashboard-token` during autonomous setup. Use a service-owned private directory and a separate file per instance. Validate with `--check-server` as the service user. Without the field, changes expire when the service restarts.
+
+## Save sandbox history
+
+The guided installer sets `dashboard.sandboxFile` to `/var/lib/aegis/sandbox.json` for [Sandbox mode](../docs/OPERATIONS.md#sandbox-mode). This saves only aggregate counts. Enforcement remains on until an operator starts a run.
+
+For an existing installation, add `"sandboxFile": "/var/lib/aegis/sandbox.json"` inside the existing `dashboard` object. During autonomous setup you can pass `--sandbox-file /var/lib/aegis/sandbox.json` with `--dashboard-token`. Use a separate file in a private, service-owned directory per instance. Leave the file and its `.lock` sibling for Aegis to create. Run `--check-server` as the service user before restarting. Omit the field to keep all history in memory.
+
 ## Enable dashboard key management
 
 Fresh guided installs use this mode automatically. For terminal-based setup, add `--file-key` to the installer. That option keeps credentials under server control and supports compatible endpoints. The dashboard shows the active provider but cannot change file-managed keys.
 
-For an existing installation, [back up the installed binary and configuration and upgrade Aegis](#upgrade-to-0220). Keep the previous key file protected for rollback. The fresh installer refuses to overwrite existing deployments.
+For an existing installation, [back up the installed binary and configuration and upgrade Aegis](#upgrade-to-0230). Keep the previous key file protected for rollback. The fresh installer refuses to overwrite existing deployments.
 
 1. Enable the [private dashboard](../docs/OPERATIONS.md#dashboard) with a dedicated generated token. Keep the dashboard off public routes. Anyone with dashboard access can replace or disconnect the provider in this mode.
 2. In the existing `ai` object, keep the action, budgets, route selection and review flags. Remove `keyFile`, `provider`, `model`, `endpoint`, `incidentModel` and `repositoryModel` if present. Add `"dashboardFile": "/var/lib/aegis/provider.json"`. Use a new file path outside the site and repository. Each process needs its own file.
@@ -175,7 +185,7 @@ Expect `traffic OK` and `incident OK`. Enabling repository review adds `reposito
 
 Use `--private-only` only for a dedicated private service running Aegis 0.21.0 or newer. Leave the supplied unit unchanged for public or mixed sites.
 
-Start with `--init-private` or an explicit list of private routes. With `--private-only`, both validation and startup apply the usual server checks and reject a missing route list or any public route. You can list only exact private paths. Ordinary requests for unlisted paths then receive 404. Without the flag the usual server policy applies.
+Start with `--init-private` or an explicit list of private routes. With `--private-only`, both validation and startup apply the usual server checks and reject a missing route list or any public route. You can list only exact private paths. Ordinary requests for unlisted paths then receive 404. Aegis 0.23.0 also rejects `agentCanary.decoys` with `--private-only` because those endpoints serve public responses. Without the flag the usual server policy applies.
 
 Validate the installed configuration as the service account. Stop on failure. Inspect the unit and existing drop-ins before editing.
 
@@ -266,17 +276,18 @@ These checks cover the configured access policy for clients whose requests pass 
 - Review `aegis_metrics` for unexpected refusals and upstream failures. Confirm history sync, budget and [traffic review status](../docs/OPERATIONS.md#verify-autonomous-protection). Keep the dashboard off public routes.
 - If you staged with `--observe`, use the [promotion steps](../docs/OPERATIONS.md#verify-autonomous-protection) once normal user journeys and proposed decisions look correct.
 
-## Upgrade to 0.22.0
+## Upgrade to 0.23.0
 
 The guided installer is for new installations. On an existing host, keep the current configuration and make a protected [rollback copy](#change-or-roll-back) of the binary, configuration, service overrides, Nginx files and incident history.
 
-1. Download the [Linux archive for your CPU and SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/tag/v0.22.0). In a new directory containing just those two files, run `sha256sum --check --ignore-missing SHA256SUMS`. Confirm the archive name and an `OK` result before extraction.
+1. Download the [Linux archive for your CPU and SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/tag/v0.23.0). In a new directory containing just those two files, run `sha256sum --check --ignore-missing SHA256SUMS`. Confirm the archive name and an `OK` result before extraction.
 2. Run the extracted binary with `--version` and validate the existing configuration with `--check-server` as the service user. Install the verified binary at your current path. Keep the existing service account and credentials. For a coordinated deployment, upgrade all incident history readers and writers before enabling new rules.
-3. Existing configurations observe the new [ARTEX framework signals](../docs/OPERATIONS.md#reserved-paths-and-artex-alerts). Review the protection log and any authorized assessments before setting `clientIndicators.artexFramework` to `block`. Decoy paths and cooldowns are opt-in. Reserve the `__Host-aegis-visit` cookie name for Aegis.
-4. If you operate a Windows origin, [configure a fresh server report](../docs/OPERATIONS.md#windows-update-checks). The scheduled repository check reads a local file. Refresh the inventory separately on each Windows host.
-5. Validate the installed files, restart the service during a maintenance window and [verify the cutover](#verify-the-cutover). If you enable [private-only startup](#optional-private-only-startup-check), keep the systemd override with the matching binary.
+3. Check `clientIndicators.artexFramework`. Its configured action now covers the ARTEX-Ultra product label. An existing `block` setting applies immediately. If the setting is absent, Aegis observes the additional signals. Review [indicator settings](../docs/OPERATIONS.md#reserved-paths-and-artex-alerts) and reserve the `__Host-aegis-visit` cookie name for Aegis.
+4. Dashboard decoys and [Sandbox mode](../docs/OPERATIONS.md#sandbox-mode) are opt-in. Existing sites can retain their current configuration. To keep settings and aggregate counts across restarts, configure [decoy settings](#save-dashboard-decoy-settings) and [sandbox history](#save-sandbox-history) in separate files. Review the reserved directory before switching decoys on. Sandbox mode forwards live public traffic that selected rules would have refused.
+5. If you operate a Windows origin, [configure a fresh server report](../docs/OPERATIONS.md#windows-update-checks). The scheduled repository check reads a local file. Refresh the inventory separately on each Windows host.
+6. Validate the installed files, restart the service during a maintenance window and [verify the cutover](#verify-the-cutover). If you enable [private-only startup](#optional-private-only-startup-check), keep the systemd override with the matching binary.
 
-If you are coming from a release before 0.21.0, review the [HTTP/3 include](#http3-listeners), [access denial limits](../docs/OPERATIONS.md#limit-repeated-access-denials) and [session caching](../docs/OPERATIONS.md#protect-application-sessions-from-caching). Keep a compatible configuration for rollback. Older binaries reject fields introduced in 0.22.0.
+If you are coming from a release before 0.21.0, review the [HTTP/3 include](#http3-listeners), [access denial limits](../docs/OPERATIONS.md#limit-repeated-access-denials) and [session caching](../docs/OPERATIONS.md#protect-application-sessions-from-caching). Keep a compatible configuration for rollback. Aegis 0.22.0 rejects the new `dashboard.sandboxFile`, `dashboard.decoyFile`, `agentCanary.directories` and `agentCanary.decoys` settings. Restore the matching configuration when rolling back.
 
 ## Change or roll back
 

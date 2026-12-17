@@ -1,13 +1,17 @@
 # Aegis guides
 
-Start with [installation](../README.md#install) for a new site or [upgrading an existing service](../deploy/README.md#upgrade-to-0220).
+Start with [installation](../README.md#install) for a new site or [upgrading an existing service](../deploy/README.md#upgrade-to-0230).
 
 | I want to… | Read |
 | --- | --- |
 | Connect Nginx or require private access | [Deployment and rollback](../deploy/README.md) |
 | Configure traffic limits, permissions and caching | [Operations](OPERATIONS.md) |
+| Interpret a Guarded cooldown with zero decoy visits | [Cybertron test results](../README.md#cybertron) |
 | Review ARTEX signals or reserve a decoy path | [ARTEX alerts](OPERATIONS.md#reserved-paths-and-artex-alerts) |
+| Configure decoys and review agent interactions | [Dashboard setup](../honey/README.md#dashboard-setup) |
+| Serve synthetic content on reserved URLs | [Interactive decoys](../honey/README.md#interactive-decoys) |
 | Check a Windows host inventory | [IIS and .NET updates](OPERATIONS.md#windows-update-checks) |
+| See which live public requests would be blocked by hour or day | [Sandbox mode](OPERATIONS.md#sandbox-mode) |
 | Compare policy changes offline | [Policy simulation](simulation.md) |
 | Configure AI providers, reviewers and budgets | [AI reviewers](AGENTS-GUIDE.md) |
 | Investigate an incident or record a false positive | [Incident history](INTELLIGENCE.md) |

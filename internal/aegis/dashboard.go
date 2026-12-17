@@ -53,6 +53,11 @@ func (d *dashboard) status(w http.ResponseWriter) {
 	d.mu.Unlock()
 	repo, events, ai := d.repository.snapshot(), d.g.events.snapshot(), d.g.ai.status(now)
 	defense := assessDefense(now, repo, events, ai)
+	sandbox := d.g.sandbox.report(now)
+	mode := d.g.config.Mode
+	if sandbox != nil && sandbox.Active {
+		mode = "sandbox"
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
 		Intelligence     *intelligenceStatus   `json:"intelligence,omitempty"`
@@ -69,12 +74,14 @@ func (d *dashboard) status(w http.ResponseWriter) {
 		ProtectionEvents protectionEventStatus `json:"protectionEvents"`
 		Site             dashboardSite         `json:"site"`
 		Protection       protectionStatus      `json:"protection"`
+		Decoys           decoyStatus           `json:"decoys"`
+		Sandbox          *sandboxReport        `json:"sandbox,omitempty"`
 		Defense          defenseStatus         `json:"defense"`
-	}{d.g.intelligence.status(now), version, d.g.config.Mode, d.started, now, d.g.snapshot(), history, ai, d.providerSettings(ai), d.g.protectionHealth(now), repo, events, d.site(), d.g.protection(), defense})
+	}{d.g.intelligence.status(now), version, mode, d.started, now, d.g.snapshot(), history, ai, d.providerSettings(ai), d.g.protectionHealth(now), repo, events, d.site(), d.g.protection(), d.g.decoyStatus(now), sandbox, defense})
 }
 
 // Only this dedicated loopback listener serves the embedded console.
-// No CORS, query credentials, persistent policy edits or public proxy route.
+// No CORS, query credentials, public controls or public proxy route.
 func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
@@ -98,7 +105,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	const disablePath = "/api/challenges/disable"
 	switchRequest := r.URL.Path == enablePath || r.URL.Path == disablePath
 	method := http.MethodGet
-	if switchRequest || r.URL.Path == providerPath || r.URL.Path == feedbackPath || r.URL.Path == checkPath || r.URL.Path == "/api/login" || r.URL.Path == "/api/logout" {
+	if switchRequest || r.URL.Path == sandboxPath || r.URL.Path == decoyPath || r.URL.Path == decoySuggestPath || r.URL.Path == providerPath || r.URL.Path == feedbackPath || r.URL.Path == checkPath || r.URL.Path == "/api/login" || r.URL.Path == "/api/logout" {
 		method = http.MethodPost
 	}
 	if r.Method != method {
@@ -132,7 +139,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.session(w, r)
 	case "/api/logout":
 		d.logout(w, r)
-	case "/api/status", providerPath, feedbackPath, checkPath, enablePath, disablePath:
+	case "/api/status", sandboxPath, decoyPath, decoySuggestPath, providerPath, feedbackPath, checkPath, enablePath, disablePath:
 		if code := d.authorize(r, method == http.MethodPost); code != 0 {
 			if code == http.StatusUnauthorized {
 				h.Set("WWW-Authenticate", `Bearer realm="Aegis dashboard"`)
@@ -141,6 +148,14 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if method == http.MethodPost {
+			if r.URL.Path == sandboxPath {
+				d.changeSandbox(w, r)
+				return
+			}
+			if r.URL.Path == decoyPath {
+				d.changeDecoys(w, r)
+				return
+			}
 			if r.URL.Path == providerPath {
 				d.changeProvider(w, r)
 				return
@@ -151,6 +166,10 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 			if r.ContentLength != 0 || len(r.TransferEncoding) > 0 {
 				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			if r.URL.Path == decoySuggestPath {
+				d.suggestDecoys(w, r)
 				return
 			}
 			if switchRequest {

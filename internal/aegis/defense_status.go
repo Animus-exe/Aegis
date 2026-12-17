@@ -87,8 +87,10 @@ func assessDefense(now time.Time, repo *repositoryStatus, events protectionEvent
 			switch e.Code {
 			case "sustained_pressure":
 				s.SustainedPressure = true
-			case "reconnaissance_like", "access_probing", "mixed_violations", "agent_canary", "artex_canary_match":
+			case "decoy_probe_limit", "reconnaissance_like", "access_probing", "mixed_violations", "artex_canary_match":
 				suspicious = true
+			default:
+				suspicious = suspicious || isCanaryHit(e.Code)
 			}
 		}
 	}

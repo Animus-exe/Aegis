@@ -1,0 +1,6 @@
+{
+  "agentCanary": {
+    "paths": ["/archive-preview"],
+    "cooldownSeconds": 30
+  }
+}

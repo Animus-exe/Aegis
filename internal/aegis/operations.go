@@ -42,9 +42,11 @@ type AIConfig struct {
 }
 
 type DashboardConfig struct {
-	Repository *RepositoryConfig `json:"repository,omitempty"`
-	Port       int               `json:"port"`
-	TokenFile  string            `json:"tokenFile"`
+	SandboxFile string            `json:"sandboxFile,omitempty"`
+	DecoyFile   string            `json:"decoyFile,omitempty"`
+	Repository  *RepositoryConfig `json:"repository,omitempty"`
+	Port        int               `json:"port"`
+	TokenFile   string            `json:"tokenFile"`
 }
 
 func secretPath(path string) bool {
@@ -53,8 +55,15 @@ func secretPath(path string) bool {
 
 func (d *DashboardConfig) UnmarshalJSON(data []byte) error {
 	*d = DashboardConfig{Port: 8788}
-	if _, err := decodeObject(data, d); err != nil {
+	fields, err := decodeObject(data, d)
+	if err != nil {
 		return err
+	}
+	if fields["sandboxFile"] && !secretPath(d.SandboxFile) {
+		return errors.New("use an absolute dashboard.sandboxFile path")
+	}
+	if fields["decoyFile"] && !secretPath(d.DecoyFile) {
+		return errors.New("use an absolute dashboard.decoyFile path")
 	}
 	if !secretPath(d.TokenFile) || d.Port < 1024 || d.Port > 65535 {
 		return errors.New("supply an absolute dashboard tokenFile and a port in 1024..65535")
@@ -167,6 +176,9 @@ func (a *AIConfig) covers(r *Route) bool {
 }
 
 func (c *Config) validateOperations() error {
+	if err := c.validateDashboardFiles(); err != nil {
+		return err
+	}
 	if d := c.Dashboard; d != nil {
 		if d.Repository != nil && d.Repository.AIReview && c.AI == nil {
 			return errors.New("dashboard.repository.aiReview requires a configured ai provider")

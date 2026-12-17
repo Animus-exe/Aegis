@@ -163,7 +163,7 @@ func (d *accessTracker) success(a accessAttempt, p *AccessProbePolicy, now time.
 	d.clean.set(a.session, cleanSession{a.address, now.Add(time.Duration(p.WindowSeconds) * time.Second)})
 }
 
-func (g *guard) admitAccess(w http.ResponseWriter, route *Route, client, visitor string) (accessAttempt, bool) {
+func (g *guard) admitAccess(w http.ResponseWriter, route *Route, client, visitor string, trial *sandboxTrial) (accessAttempt, bool) {
 	if route == nil || route.AccessProbing == nil {
 		return accessAttempt{}, true
 	}
@@ -173,10 +173,13 @@ func (g *guard) admitAccess(w http.ResponseWriter, route *Route, client, visitor
 	}
 	if retry := g.access.retryAfter(a, g.now()); retry > 0 {
 		if g.config.Mode == "enforce" && route.AccessProbing.Action == "throttle" {
-			g.refuse(w, http.StatusTooManyRequests, "access_cooldown", retry, route)
-			return a, false
+			if !trial.wouldBlock("access_cooldown") {
+				g.refuse(w, http.StatusTooManyRequests, "access_cooldown", retry, route)
+				return a, false
+			}
+		} else {
+			g.record("access_cooldown", false, route)
 		}
-		g.record("access_cooldown", false, route)
 		// Enforcement would not have reached the origin. Ignore this
 		// response in both histories while preserving cookie handling.
 		a.address = ""
