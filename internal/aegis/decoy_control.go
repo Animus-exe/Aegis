@@ -53,7 +53,7 @@ var decoyPresets = map[string]decoyPreset{
 }
 
 func (c *Config) publicDashboard() bool {
-	return c.Dashboard != nil && (c.Routes == nil || slices.ContainsFunc(c.Routes, func(r Route) bool { return r.Access == "public" }))
+	return !c.logsOnly && c.Dashboard != nil && (c.Routes == nil || slices.ContainsFunc(c.Routes, func(r Route) bool { return r.Access == "public" }))
 }
 
 func (c *Config) canGuardDecoys() bool {
@@ -152,7 +152,7 @@ func (c *Config) decoyRuntime(s decoySettings, timeout time.Duration, pool *deco
 func (s *decoyShield) attempt(client string) accessAttempt {
 	return accessAttempt{address: s.tracker.key("public", client)}
 }
-func (s *decoyShield) denied(g *guard, client, path string) {
+func (s *decoyShield) denied(g *requestGuard, client, path string) {
 	if s == nil {
 		return
 	}
@@ -183,15 +183,30 @@ func (c *Config) decoyFile() string {
 }
 
 func (c *Config) validateDashboardFiles() error {
-	if c.Dashboard == nil {
-		return nil
-	}
-	files := []string{c.Dashboard.TokenFile}
+	var files []string
 	if a := c.AI; a != nil {
 		files = append(files, a.KeyFile, a.DashboardFile)
 	}
 	if i := c.Intelligence; i != nil {
 		files = append(files, i.TokenFile, i.File, i.File+".lock")
+	}
+	if n := c.Notifications; n != nil {
+		if slices.Contains(files, n.SecretFile) || c.Dashboard != nil && n.SecretFile == c.Dashboard.TokenFile {
+			return errors.New("use a dedicated notifications.secretFile")
+		}
+		files = append(files, n.SecretFile)
+	}
+	if c.Dashboard == nil {
+		return nil
+	}
+	files = append(files, c.Dashboard.TokenFile)
+	if t := c.Dashboard.Traffic; t != nil {
+		for _, input := range t.Inputs {
+			if slices.Contains(files, input.File) {
+				return errors.New("use a separate file for each traffic input, credential and state file")
+			}
+			files = append(files, input.File)
+		}
 	}
 	for _, file := range []string{c.decoyFile(), c.Dashboard.SandboxFile} {
 		if file == "" {
@@ -201,6 +216,13 @@ func (c *Config) validateDashboardFiles() error {
 			return errors.New("dashboard.decoyFile and dashboard.sandboxFile require separate, clean absolute paths")
 		}
 		files = append(files, file, file+".lock")
+	}
+	if t := c.Dashboard.Traffic; t != nil && t.HistoryFile != "" {
+		for _, suffix := range []string{"", "-journal", "-wal", "-shm"} {
+			if slices.Contains(files, t.HistoryFile+suffix) {
+				return errors.New("use a separate dashboard.traffic.historyFile and SQLite sidecars")
+			}
+		}
 	}
 	return nil
 }
@@ -222,6 +244,9 @@ func (c *Config) readDecoyState(raw []byte) (decoySettings, error) {
 }
 
 func (c *Config) loadDecoyRuntime(ctx context.Context, timeout time.Duration, pool *decoys.Capacity) (*decoyRuntime, error) {
+	if c.logsOnly {
+		return nil, nil
+	}
 	s := c.initialDecoys()
 	if file := c.decoyFile(); file != "" {
 		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)

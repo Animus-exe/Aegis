@@ -27,6 +27,8 @@ type sharedSwitch struct {
 }
 
 type defenseMemory struct {
+	Daily         []dailyTraffic              `json:"daily,omitempty"`
+	Pending       []*incident                 `json:"pendingIncidents,omitempty"`
 	Switch        *sharedSwitch               `json:"switch,omitempty"`
 	Schema        int                         `json:"schema"`
 	Site          string                      `json:"site"`
@@ -65,7 +67,7 @@ func validTrace(t incidentTrace) bool {
 }
 
 func validScope(v string) bool {
-	if v == "site" {
+	if v == "site" || auditScope(v) {
 		return true
 	}
 	kind, name, _ := strings.Cut(v, "/")
@@ -73,7 +75,11 @@ func validScope(v string) bool {
 }
 
 func (i *incident) valid() bool {
-	if !validID(i.ID) || !validID(i.Policy) || len(i.Policy) != 16 || !validScope(i.Scope) || !i.Evidence.valid() || i.Revision == 0 || i.Omitted < 0 || i.First.IsZero() || i.Last.Before(i.First) ||
+	if i.Alert != nil && !i.Alert.valid() {
+		return false
+	}
+	if i.PeakPasswordFailures < 0 || (i.PeakPasswordFailures > 0 && i.Trigger != "password_guessing") || i.Sources < 0 || i.Sources > maxIncidentSources || i.HighPasswordFailures < 0 || i.HighPasswordFailures > 10000 ||
+		(i.Trigger == "password_guessing") != (i.HighPasswordFailures >= 2) || !validID(i.ID) || !validID(i.Policy) || len(i.Policy) != 16 || !validScope(i.Scope) || !i.Evidence.valid() || i.Revision == 0 || i.Omitted < 0 || i.First.IsZero() || i.Last.Before(i.First) ||
 		!validVerdict(i.Review) || len(i.Traces) == 0 || len(i.Traces) > maxTraces || i.Trigger != i.Traces[0].Code ||
 		i.Codes == nil || len(i.Routes) > 64 || len(i.Instances) > 64 || len(i.Related) > 6 || len(i.Feedback) > maxFeedback {
 		return false
@@ -134,14 +140,14 @@ func loadMemory(raw []byte, c *Config, now time.Time) (*defenseMemory, error) {
 	}
 	d := json.NewDecoder(bytes.NewReader(env.Document))
 	d.DisallowUnknownFields()
-	if d.Decode(&s) != nil || s.Schema != 1 || s.Site != site || s.RetentionDays != days || len(s.Cases) > maxCases || s.Members == nil || s.Baselines == nil || len(s.Baselines) > maxBaselines || len(s.Members) > 256 {
+	if d.Decode(&s) != nil || s.Schema != 1 || !s.validDays() || len(s.Pending) > maxCases || s.Site != site || s.RetentionDays != days || len(s.Cases) > maxCases || s.Members == nil || s.Baselines == nil || len(s.Baselines) > maxBaselines || len(s.Members) > 256 {
 		return nil, errBadHistory
 	}
 	if s.Switch != nil && (!validID(s.Switch.Policy) || !validID(s.Switch.Instance)) {
 		return nil, errBadHistory
 	}
 	seen := map[string]bool{}
-	for _, i := range s.Cases {
+	for _, i := range slices.Concat(s.Cases, s.Pending) {
 		if i == nil || !i.valid() || seen[i.ID] {
 			return nil, errBadHistory
 		}
@@ -153,7 +159,7 @@ func loadMemory(raw []byte, c *Config, now time.Time) (*defenseMemory, error) {
 		}
 	}
 	for k, b := range s.Baselines {
-		if b == nil || !validScope(b.Scope) || b.Deviations < 0 || b.Samples < 0 || b.Variance < 0 || math.IsNaN(b.Requests) || b.Requests < 0 || b.RefusalRate < 0 || b.RefusalRate > 1 || len(b.Pending) > 4 || k != b.Policy+"/"+b.Route || !validID(b.Policy) || b.Route != "" && !validID(b.Route) {
+		if b == nil || !validScope(b.Scope) || b.Deviations < 0 || b.Samples < 0 || b.Variance < 0 || math.IsNaN(b.Requests) || b.Requests < 0 || b.RefusalRate < 0 || b.RefusalRate > 1 || len(b.Pending) > 4 || k != baselineKey(b.Policy, b.Route, b.Scope) || !validID(b.Policy) || b.Route != "" && !validID(b.Route) {
 			return nil, errBadHistory
 		}
 		last := b.Last.Start
@@ -172,6 +178,9 @@ func (s *defenseMemory) prune(now time.Time) {
 	cutoff := now.AddDate(0, 0, -s.RetentionDays)
 	// The shared switch is durable configuration for the matching policy.
 	// Expiring incident evidence must never silently reverse a setting.
+	s.Pending = slices.DeleteFunc(s.Pending, func(i *incident) bool { return now.Sub(i.First) >= incidentGap })
+	firstDay := cutoff.UTC().AddDate(0, 0, 1).Format(time.DateOnly)
+	s.Daily = slices.DeleteFunc(s.Daily, func(d dailyTraffic) bool { return d.Date < firstDay })
 	s.Cases = slices.DeleteFunc(s.Cases, func(i *incident) bool { return i.Last.Before(cutoff) })
 	for k, b := range s.Baselines {
 		b.Pending = slices.DeleteFunc(b.Pending, func(p trafficMinute) bool { return p.Start < cutoff.Unix() })

@@ -127,7 +127,7 @@ func (p *burstPause) finish(start time.Time) {
 	p.end, p.pending = time.Time{}, nil
 }
 
-func (g *guard) pauseRead(w http.ResponseWriter, r *http.Request, route *Route, a readAttempt, path, target string, trial *sandboxTrial) bool {
+func (g *requestGuard) pauseRead(w http.ResponseWriter, r *http.Request, route *Route, a readAttempt, path, target string, trial *sandboxTrial) bool {
 	p := route.Scraping
 	_, query, _ := strings.Cut(target, "?")
 	page := g.scraping.pageID(p, path, query)

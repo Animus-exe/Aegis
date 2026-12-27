@@ -42,6 +42,7 @@ type AIConfig struct {
 }
 
 type DashboardConfig struct {
+	Traffic     *TrafficConfig    `json:"traffic,omitempty"`
 	SandboxFile string            `json:"sandboxFile,omitempty"`
 	DecoyFile   string            `json:"decoyFile,omitempty"`
 	Repository  *RepositoryConfig `json:"repository,omitempty"`
@@ -280,6 +281,10 @@ func writeDashboardToken(file string) error {
 }
 
 func (c *Config) readSecret(file string) (string, error) {
+	return c.readCredential(file, readKey)
+}
+
+func (c *Config) readCredential(file string, parse func(io.Reader) (string, error)) (string, error) {
 	invalid := errors.New("use a readable regular credential file with 0600 or 0640 permissions and a dedicated secret")
 	info, err := os.Lstat(file)
 	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0137 != 0 {
@@ -294,7 +299,7 @@ func (c *Config) readSecret(file string) (string, error) {
 	if err != nil || !os.SameFile(info, opened) || opened.Mode().Perm()&0137 != 0 {
 		return "", invalid
 	}
-	key, err := readKey(f)
+	key, err := parse(f)
 	if err != nil {
 		return "", err
 	}

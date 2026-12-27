@@ -14,6 +14,7 @@ import (
 )
 
 type intelligenceStatus struct {
+	Daily     []dailyTraffic    `json:"daily"`
 	Instance  string            `json:"instance"`
 	Policy    string            `json:"policy"`
 	Health    string            `json:"health"`
@@ -29,12 +30,18 @@ type intelligenceStatus struct {
 }
 
 func memoryReport(s *defenseMemory, c *Config, policy string, now time.Time) *intelligenceStatus {
-	r := &intelligenceStatus{Instance: c.Intelligence.Instance, Policy: policy, Health: "starting", Shared: c.Intelligence.ShareChallenges,
+	r := &intelligenceStatus{Daily: []dailyTraffic{}, Instance: c.Intelligence.Instance, Policy: policy, Health: "starting", Shared: c.Intelligence.ShareChallenges,
 		Active: []string{}, Cases: []incidentReport{}, Baselines: []trafficBaseline{}}
 	if s == nil {
 		return r
 	}
 	r.Health = "ready"
+	firstDay := now.UTC().AddDate(0, 0, 1-s.RetentionDays).Format(time.DateOnly)
+	for _, d := range s.Daily {
+		if d.Date >= firstDay {
+			r.Daily = append(r.Daily, d)
+		}
+	}
 	r.Evicted, r.Late = s.Evicted, s.Late
 	for _, m := range s.Members {
 		if !m.Stopped && now.Sub(m.Last) <= 30*time.Second {
@@ -54,6 +61,7 @@ func memoryReport(s *defenseMemory, c *Config, policy string, now time.Time) *in
 		}
 		// A lease only coordinates worker ownership. Never export it.
 		copyCase := *i
+		copyCase.Alert = nil
 		// Delayed batches from another writer can arrive out of order.
 		copyCase.Traces = slices.Clone(i.Traces)
 		slices.SortStableFunc(copyCase.Traces, func(a, b incidentTrace) int { return a.First.Compare(b.First) })
@@ -75,7 +83,9 @@ func memoryReport(s *defenseMemory, c *Config, policy string, now time.Time) *in
 		row.Pending = nil
 		r.Baselines = append(r.Baselines, row)
 	}
-	slices.SortFunc(r.Baselines, func(a, b trafficBaseline) int { return cmp.Compare(a.Route, b.Route) })
+	slices.SortFunc(r.Baselines, func(a, b trafficBaseline) int {
+		return cmp.Or(cmp.Compare(a.Route, b.Route), cmp.Compare(a.Scope, b.Scope))
+	})
 	return r
 }
 

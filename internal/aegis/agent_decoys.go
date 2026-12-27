@@ -98,7 +98,7 @@ func isCanaryHit(code string) bool {
 	return false
 }
 
-func (g *guard) serveDecoy(w http.ResponseWriter, r *http.Request, client, key, kind string, route *Route, server *decoys.Server) (int, string, int) {
+func (g *requestGuard) serveDecoy(w http.ResponseWriter, r *http.Request, client, key, kind string, route *Route, server *decoys.Server) (int, string, int) {
 	status, signal, stage := server.Serve(w, r, client, key, kind, g.config.MaxBodyBytes)
 	switch status {
 	case http.StatusOK:

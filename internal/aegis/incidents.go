@@ -51,23 +51,29 @@ type investigation struct {
 }
 
 type incident struct {
-	ID            string           `json:"id"`
-	Revision      uint64           `json:"revision"`
-	Policy        string           `json:"policy"`
-	Scope         string           `json:"scope"`
-	Trigger       string           `json:"trigger"`
-	First         time.Time        `json:"first"`
-	Last          time.Time        `json:"last"`
-	Routes        []string         `json:"routes"`
-	Instances     []string         `json:"instances"`
-	Codes         map[string]int   `json:"codes"`
-	Evidence      incidentEvidence `json:"evidence"`
-	Traces        []incidentTrace  `json:"traces"`
-	Omitted       int              `json:"omitted"`
-	Related       []string         `json:"related,omitempty"`
-	Review        string           `json:"review"`
-	Feedback      []operatorReview `json:"feedback,omitempty"`
-	Investigation *investigation   `json:"investigation,omitempty"`
+	Alert                *incidentDelivery `json:"alert,omitempty"`
+	Sources              int               `json:"sources"`
+	SourcesApproximate   bool              `json:"sourcesApproximate,omitempty"`
+	PeakPasswordFailures int               `json:"peakPasswordFailures,omitempty"`
+	HighPasswordFailures int               `json:"highPasswordFailures,omitempty"`
+	local                sourceSet
+	ID                   string           `json:"id"`
+	Revision             uint64           `json:"revision"`
+	Policy               string           `json:"policy"`
+	Scope                string           `json:"scope"`
+	Trigger              string           `json:"trigger"`
+	First                time.Time        `json:"first"`
+	Last                 time.Time        `json:"last"`
+	Routes               []string         `json:"routes"`
+	Instances            []string         `json:"instances"`
+	Codes                map[string]int   `json:"codes"`
+	Evidence             incidentEvidence `json:"evidence"`
+	Traces               []incidentTrace  `json:"traces"`
+	Omitted              int              `json:"omitted"`
+	Related              []string         `json:"related,omitempty"`
+	Review               string           `json:"review"`
+	Feedback             []operatorReview `json:"feedback,omitempty"`
+	Investigation        *investigation   `json:"investigation,omitempty"`
 	// Snapshot at detection time. Historical reports keep their original reference.
 	Anomaly *baselineDeviation `json:"anomaly,omitempty"`
 }
@@ -100,8 +106,20 @@ func (i *incident) priority() (string, string) {
 		return "high", "critical_policy_or_origin"
 	case i.Codes["artex_canary_match"] > 0:
 		return "high", "corroborated"
+	case i.Codes["database_dump_completed"] > 0 || i.Codes["database_export"] > 0 || i.Codes["database_bulk_read"] > 0:
+		return "high", "database_data_movement"
+	case i.Codes["login_after_failures"] > 0 || i.Codes["login_burst_high"] > 0:
+		return "high", "unusual_logins"
+	case i.Trigger == "password_guessing" && i.PeakPasswordFailures >= i.HighPasswordFailures:
+		return "high", "repeated_password_failures"
+	case auditScope(i.Scope) && i.Trigger != "password_guessing":
+		return "medium", "review_audit_events"
 	case e.PriorConfirmed > e.PriorFalsePositives:
 		return "high", "previously_confirmed"
+	case i.Trigger == "password_guessing":
+		return "medium", "possible_password_guessing"
+	case i.misses() == e.Events && e.Events < 20:
+		return "low", "review_links"
 	case e.Instances > 1 && (e.AccessDenials > 0 || e.Pressure > 0) || e.BaselineAlerts > 0 && e.Mitigations > 0:
 		return "high", "corroborated"
 	case e.PriorFalsePositives >= 2 && e.PriorConfirmed == 0:
@@ -136,8 +154,8 @@ func (i *incident) add(t incidentTrace) {
 		e.Mitigations += t.Count
 	}
 	switch t.Code {
-	case "authentication_required", "database_exposure", "protected_path", "origin_denied":
-		if t.Action == "blocked" || t.Code == "origin_denied" {
+	case "authentication_required", "database_exposure", "protected_path", "origin_denied", "password_guessing":
+		if t.Action == "blocked" || t.Code == "origin_denied" || t.Code == "password_guessing" {
 			e.AccessDenials += t.Count
 		}
 	case "scraping_verified", "scraping_resumed":
@@ -148,7 +166,8 @@ func (i *incident) add(t incidentTrace) {
 		e.Pressure += t.Count
 	case "scraping_like", "scraping_sustained", "scraping_pause", "scraping_cooldown", "scraping_pacing", "scraping_challenge", "scraping_challenge_invalid":
 		e.Collection += t.Count
-	case "method_not_allowed", "route_not_found", "contract_path", "contract_body", "contract_query", "contract_media", "invalid_target", "invalid_host", "invalid_client", "invalid_body", "body_too_large", "client_policy", "mixed_violations":
+	case "method_not_allowed", "route_not_found", "contract_path", "contract_body", "contract_query", "contract_media", "invalid_target", "invalid_host", "invalid_client", "invalid_body", "body_too_large", "client_policy", "mixed_violations",
+		"route_activity_pacing", "route_activity_cooldown":
 		if t.Action == "blocked" {
 			e.PolicyViolations += t.Count
 		}
@@ -186,23 +205,73 @@ func (s *defenseMemory) find(id string) *incident {
 
 // Scope is a configured route or shared budget, never a claim about one
 // visitor. Sharing a time window alone does not link unrelated routes.
+func (i *incident) misses() int {
+	return i.Codes["route_not_found"] + i.Codes["origin_miss"]
+}
+
+// A few misses and a couple of protected paths are independent signals.
+// Keep them out of incident lists, AI review and alerts until one qualifies.
+func (i *incident) qualifies(t IncidentThresholds) bool {
+	misses, protected, denied := i.misses(), i.Codes["protected_path"], i.Codes["origin_denied"]
+	return misses >= t.Misses || protected >= t.ProtectedPaths || denied >= t.Denials ||
+		i.Evidence.Events > misses+protected+denied
+}
+
 func (s *defenseMemory) correlate(policy, scope string, t incidentTrace, deviation *baselineDeviation) {
+	s.addTrace(policy, scope, collectedTrace{incidentTrace: t}, deviation, IncidentThresholds{})
+}
+
+func (s *defenseMemory) addTrace(policy, scope string, row collectedTrace, deviation *baselineDeviation, thresholds IncidentThresholds) {
+	t := row.incidentTrace
+	password := t.Code == "password_guessing"
+	matches := func(i *incident) bool {
+		return i.Scope == scope && i.Policy == policy && (i.Trigger == "password_guessing") == password &&
+			(!password || i.Traces[0].Route == t.Route) &&
+			i.open(t.Last) && i.Last.Sub(t.First) < incidentSpan && !t.Last.Before(i.First.Add(-incidentGap)) && t.First.Sub(i.Last) <= incidentGap
+	}
 	for _, i := range s.Cases {
-		if i.Scope == scope && i.Policy == policy && i.open(t.Last) && i.Last.Sub(t.First) < incidentSpan && !t.Last.Before(i.First.Add(-incidentGap)) && t.First.Sub(i.Last) <= incidentGap {
+		if matches(i) {
 			i.add(t)
+			i.addSources(row.sources)
+			i.PeakPasswordFailures = max(i.PeakPasswordFailures, row.peak)
 			if deviation != nil && i.Anomaly == nil {
 				i.Anomaly = deviation
 			}
 			return
 		}
 	}
-	// Completed verifications can close the loop on existing evidence. An
-	// isolated successful recovery should never start a new incident.
 	if t.Code == "scraping_verified" || t.Code == "scraping_resumed" {
 		return
 	}
-	i := &incident{ID: rand.Text(), Scope: scope, Policy: policy, Trigger: t.Code, First: t.First, Last: t.Last, Review: "unreviewed", Codes: map[string]int{}, Anomaly: deviation}
+	var i *incident
+	if !password {
+		for idx, candidate := range s.Pending {
+			if matches(candidate) {
+				s.Pending = slices.Delete(s.Pending, idx, idx+1)
+				if t.Last.Sub(candidate.First) < thresholds.window() && candidate.Last.Sub(t.First) < thresholds.window() {
+					i = candidate
+				}
+				break
+			}
+		}
+	}
+	if i == nil {
+		i = &incident{ID: rand.Text(), Scope: scope, Policy: policy, Trigger: t.Code, First: t.First, Last: t.Last, Review: "unreviewed", Codes: map[string]int{}}
+		if password {
+			i.HighPasswordFailures = thresholds.HighPasswordFailures
+		}
+	}
+	i.Anomaly = deviation
 	i.add(t)
+	i.addSources(row.sources)
+	i.PeakPasswordFailures = max(i.PeakPasswordFailures, row.peak)
+	if !i.qualifies(thresholds) {
+		if len(s.Pending) >= maxCases {
+			s.Pending = slices.Delete(s.Pending, 0, 1)
+		}
+		s.Pending = append(s.Pending, i)
+		return
+	}
 	for _, old := range s.Cases {
 		if old.Scope != scope || old.Last.After(t.Last) {
 			continue
@@ -212,7 +281,7 @@ func (s *defenseMemory) correlate(policy, scope string, t incidentTrace, deviati
 		}
 		// Learn only from the same trigger, route and policy. Never convert
 		// operator triage into a permission or a site-wide exception.
-		if old.Policy != policy || old.Trigger != i.Trigger || old.Traces[0].Route != t.Route {
+		if old.Policy != policy || old.Trigger != i.Trigger || old.Traces[0].Route != i.Traces[0].Route {
 			continue
 		}
 		switch old.Review {
@@ -264,6 +333,7 @@ func (s *defenseMemory) feedback(id, verdict, instance string, rev uint64, now t
 
 type incidentReport struct {
 	*incident
+	Severity string `json:"severity"`
 	Priority string `json:"priority"`
 	Reason   string `json:"reason"`
 	Status   string `json:"status"`
@@ -273,13 +343,36 @@ type incidentReport struct {
 
 func counted(n int, noun string) string {
 	if n != 1 {
-		if noun == "successful recovery" {
+		if noun == "miss" {
+			noun = "misses"
+		} else if noun == "successful recovery" {
 			noun = "successful recoveries"
 		} else {
 			noun += "s"
 		}
 	}
 	return fmt.Sprintf("%d %s", n, noun)
+}
+
+func (i *incident) auditLabel() string {
+	for _, pair := range [][2]string{
+		{"database_dump_completed", "Database dump reported complete"},
+		{"database_export", "Possible database export"},
+		{"database_bulk_read", "Large database result"},
+		{"login_after_failures", "Successful login after repeated failures"},
+		{"login_burst_high", "Login failure spike"},
+		{"login_burst", "Repeated login failures"},
+		{"database_export_failed", "Failed database export"},
+		{"refusal_anomaly", "Unusual failure rate"},
+		{"request_anomaly", "Unusual activity volume"},
+		{"origin_miss", "Missing pages"},
+		{"origin_denied", "Repeated access denials"},
+	} {
+		if i.Codes[pair[0]] > 0 {
+			return pair[1]
+		}
+	}
+	return "Unusual activity"
 }
 
 func (i *incident) report(now time.Time) incidentReport {
@@ -299,6 +392,14 @@ func (i *incident) report(now time.Time) incidentReport {
 		next = "Verify the route's intended audience and application permissions."
 	case i.Codes["upstream_failed"]+i.Codes["upstream_timeout"] > 0:
 		next = "Check origin health and compare the timing with deploys."
+	case i.Codes["database_dump_completed"]+i.Codes["database_export"]+i.Codes["database_bulk_read"]+i.Codes["database_export_failed"] > 0:
+		next = "Check the database audit trail for the destination, result and volume. Compare with approved backups and exports."
+	case i.Codes["login_after_failures"]+i.Codes["login_burst_high"]+i.Codes["login_burst"] > 0:
+		next = "Check the login audit trail and confirm any successful sessions with the account owner."
+	case i.Trigger == "password_guessing":
+		next = "Check sign-in failures and rate limits in the application. Review successful logins during this period before changing access controls."
+	case i.misses() > 0 && e.AccessDenials == 0:
+		next = "Check for broken links or missing assets after a deployment. Compare the source count with normal traffic."
 	case e.AccessDenials > 0:
 		next = "Check expected gateway access, credential scope and expiry."
 	case e.Pressure > 0 || e.BaselineAlerts > 0:
@@ -306,7 +407,26 @@ func (i *incident) report(now time.Time) incidentReport {
 	case e.Collection > 0:
 		next = "Check shared networks and ordinary reading patterns before tightening limits."
 	}
-	summary := fmt.Sprintf("The %s incident opened on %s. Recorded %s, including %s and %s.",
-		i.Scope, strings.ReplaceAll(i.Trigger, "_", " "), counted(e.Events, "event"), counted(e.Mitigations, "local refusal"), counted(e.Recoveries, "successful recovery"))
-	return incidentReport{i, priority, reason, status, summary, next}
+	activity := counted(e.Events, "event")
+	if i.misses() > 0 {
+		activity = counted(i.misses(), "miss")
+	}
+	origin := " from " + counted(i.Sources, "source")
+	if i.Sources == 0 {
+		origin = " (source count unavailable)"
+	} else if i.SourcesApproximate {
+		origin += " (estimated)"
+	}
+	summary := fmt.Sprintf("%s%s in %s. Recorded %s and %s.", activity, origin, i.Scope, counted(e.Mitigations, "local refusal"), counted(e.Recoveries, "successful recovery"))
+	if auditScope(i.Scope) {
+		summary = fmt.Sprintf("%s on %s. %s%s.", i.auditLabel(), i.Scope, activity, origin)
+	}
+	if i.Trigger == "password_guessing" {
+		location := strings.TrimPrefix(i.Scope, "route/")
+		if auditScope(i.Scope) && len(i.Routes) == 1 {
+			location += " · " + i.Routes[0]
+		}
+		summary = fmt.Sprintf("Possible password guessing on %s. %s%s.", location, counted(i.Codes[i.Trigger], "failure"), origin)
+	}
+	return incidentReport{incident: i, Severity: priority, Priority: priority, Reason: reason, Status: status, Summary: summary, NextStep: next}
 }

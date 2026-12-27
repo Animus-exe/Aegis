@@ -1,0 +1,38 @@
+{
+  "mode": "monitor",
+  "publicOrigin": "https://site.example",
+  "upstreamOrigin": "http://127.0.0.1:8080",
+  "trustedProxies": ["127.0.0.1"],
+  "listenPort": 8787,
+  "dashboard": {
+    "port": 8788,
+    "tokenFile": "/etc/aegis/dashboard.token",
+    "traffic": {
+      "showIPs": true,
+      "historyFile": "/var/lib/aegis/traffic.sqlite",
+      "inputs": [
+        {"id": "edge", "format": "caddy", "file": "/var/log/aegis-inputs/access.jsonl"},
+        {"id": "firewall", "format": "network", "file": "/var/log/aegis-inputs/connections.jsonl"},
+        {"id": "linux", "format": "ssh", "file": "/var/log/aegis-inputs/auth.log"},
+        {"id": "windows", "format": "windows", "file": "/var/log/aegis-inputs/logons.jsonl"},
+        {"id": "primary", "format": "postgresql", "file": "/var/log/aegis-inputs/postgresql.jsonl"},
+        {"id": "orders", "format": "mysql", "file": "/var/log/aegis-inputs/mysql.jsonl"},
+        {"id": "backups", "format": "database", "file": "/var/log/aegis-inputs/backup.jsonl"}
+      ]
+    }
+  },
+  "intelligence": {
+    "instance": "edge-1",
+    "file": "/var/lib/aegis/history.json",
+    "retentionDays": 30,
+    "thresholds": {
+      "misses": 8, "protectedPaths": 4, "denials": 5,
+      "passwordFailures": 5, "highPasswordFailures": 12, "windowSeconds": 120
+    }
+  },
+  "routes": [
+    {"id": "signin", "prefix": "/signin", "access": "public", "methods": ["GET", "HEAD", "POST", "OPTIONS"]},
+    {"id": "admin", "prefix": "/admin", "access": "public", "methods": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]},
+    {"id": "site", "prefix": "/", "access": "public", "methods": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]}
+  ]
+}

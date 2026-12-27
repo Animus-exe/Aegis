@@ -22,13 +22,25 @@ Merge this field into your existing configuration. Choose a different instance I
 }
 ```
 
-Run `--check-server` as the service user and [apply the configuration](OPERATIONS.md#apply-changes). Use `--check` for local configurations. These checks validate settings and required credentials offline. Once running, confirm that storage works in **Incidents** on the [dashboard](OPERATIONS.md#dashboard) or by inspecting the site report.
+Run `--check-server` as the service user and [apply the configuration](MONITORING.md#reload-and-health). Use `--check` for local configurations. These checks validate settings and required credentials offline. Once running, confirm that storage works in **Incidents** on the [dashboard](MONITORING.md#start-with-passive-logs) or by inspecting the site report.
 
 ```sh
 sudo -u aegis /opt/aegis/aegis --incidents /etc/aegis/config.json
 ```
 
 The CLI reads committed data. A new store can be empty. Look for the running process under `activeInstances`. The dashboard also shows the process's last successful sync and any unsaved data loss. Neither interface requires an AI provider.
+
+## Triage and tune incidents
+
+The default `intelligence.thresholds` uses a 120-second window. Eight misses, four protected-path matches or five application denials can each open a case. Counts are independent. Stronger signals such as a canary hit can still open one immediately. Thresholds change reporting only. See the [example](../deploy/monitor.example.json) for all six settings.
+
+Five 401, 403 or 429 responses for the same canonical sign-in page raise **Possible password guessing**. Twelve in one window raise it to high severity. Aegis also counts its own 429 responses on those pages. It cannot infer a failed login from a 200 response. Names such as `signin`, `login`, `sign-in`, `authenticate` and `wp-login.php` are recognized from the route ID or last path component. Override recognition with `intelligence.passwordRoutes`, an array of public route IDs. An empty array disables page-based detection. Detection uses per-process fixed windows, excludes query strings and does not inspect passwords.
+
+The same login thresholds apply per source and input for SSH, Windows and database logons. A success after repeated failures receives high priority. Distinct users can share an IP. Check the upstream audit record for account identity. Database movement signals and large reads also receive [special handling](MONITORING.md#database-coverage).
+
+Reports include `severity` (low, medium or high), a reason, a suggested next step and `sources`. The existing `priority` field is retained. Distinct sources count normalized IP addresses using temporary keys in memory. A zero count means source information was unavailable. Counts can be approximate across processes, restarts and the 1,024-source cap. Check `sourcesApproximate`. Counts describe addresses, which can be shared or change during a visit.
+
+`intelligence.daily` on the dashboard status endpoint and `daily` in the CLI report show UTC totals. The last two full seven-day periods exclude today. Proxy totals count requests, forwards, rejections, observations and upstream failures. Observations can overlap other outcomes. Passive web, server and database records have separate counts. The ARTEX total counts matching records across web sources. Avoid duplicate feeds. The live counter for forwarded requests is present even at zero. [High-only alerts](MONITORING.md#high-severity-alerts) are optional.
 
 ## Follow an incident
 
@@ -57,7 +69,7 @@ A new episode consults retained verdicts for the same policy, opening route and 
 
 ## Understand the baseline
 
-Aegis combines request completions and local refusals into UTC minutes per site and named route. Replicas running the same policy contribute to the same totals. A ten-second grace period allows recent batches to arrive. Only minutes with traffic train the baseline, so a sparse route can take longer to learn. The first and last minutes of a run can be partial.
+Aegis combines request completions and local refusals into UTC minutes per site and named route. Replicas running the same policy contribute to the same totals. Each passive web, server or database input also learns a separate event and failure rate under its own ID. Passive feeds contribute no proxy refusals. A ten-second grace period allows recent batches to arrive. Only minutes with traffic train the baseline, so a sparse route can take longer to learn. The first and last minutes of a run can be partial.
 
 After five training minutes the following changes generate review signals.
 
@@ -73,7 +85,7 @@ A spike meeting both conditions records the refusal signal. Anomalous minutes ar
 - History contains site and policy fingerprints, selected IDs, UTC times, fixed reason codes, counts, baselines, verdicts and any validated incident advice. Keep identifiers free of sensitive data. The collector excludes visitor addresses, request targets, headers, bodies and secrets. Files and downloads are unencrypted. Limit access to operators and protect backups.
 - The worker polls every two seconds. The request path updates only in-memory counters. A lost acknowledgement retries the same batch. A crash can lose recent events. If storage fails, the dashboard shows degraded sync and local enforcement continues. The proxy retries in memory and attempts a final flush on shutdown.
 - The collector holds up to 8,192 distinct minute, route, reason and action combinations plus one in-flight batch. The 30-second metrics stream and final report include sync health, `dropped` observations, `lateRequests` excluded from learning, `evicted` incidents and policy drift. A full collector drops new combinations. The coordinator caps the document at 8 MiB.
-- Aegis retains at most 128 incidents, 32 timeline entries per incident and 16 operator changes per incident. The timeline keeps the opening evidence and recent entries. `omitted` counts events absent from the timeline. Summary counts include those events. Up to 195 site and route baselines can coexist across policies.
+- Aegis retains at most 128 incidents, 32 timeline entries per incident and 16 operator changes per incident. The timeline keeps the opening evidence and recent entries. `omitted` counts events absent from the timeline. Summary counts include those events. Up to 195 site, route and input baselines can coexist across policies.
 - Retention is 1–365 days, default 30. The worker prunes inactive incidents and baselines on updates. Active baselines carry a decaying summary of earlier minutes. The opt-in shared verification setting persists independently. Removing the configuration stops collection and leaves existing files intact.
 - The site is bound to its normalized public origin and retention period. Use a fresh file or coordinator when changing either. Policy fingerprints include the Aegis version, routing and protection settings, including HTTP method limits by credential ID. Machine-local ports, upstream origin, dashboard settings, storage details, token digests and expiry times are excluded. Check credential rotation independently of policy drift.
 

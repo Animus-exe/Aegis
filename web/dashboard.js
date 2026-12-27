@@ -19,13 +19,20 @@
     decoy_probe_limit: "Guarded cooldown started", decoy_probe_blocked: "Guarded request limited",
     decoy_probe_table_full: "Guarded tracking at capacity"
   };
+  const activityLabels = {
+    route_activity: "Missing and restricted paths on one route",
+    route_activity_table_full: "Route activity tracking at capacity",
+    route_activity_pacing: "Route requests slowed", route_activity_cooldown: "Temporary route restriction"
+  };
   const signalLabels = {
+    ...activityLabels,
     ...decoySignals,
     sandbox_started: "Sandbox started", sandbox_stopped: "Enforcement restored",
     ...Object.fromEntries(Object.entries(decoyLabels).map(([code, title]) => [code, "Local · " + title])),
     decoy_challenge_accepted: "Local · Decoy stage solved",
     decoy_challenge_rejected: "Local · Decoy answer rejected",
     decoy_capacity: "Local · Decoy capacity reached",
+    password_guessing: "Local · Possible password guessing",
     access_probing: "Local · Access denied across multiple paths",
     artex_assessment: "Local · ARTEX assessment label",
     artex_enrich: "Local · ARTEX enrichment label",
@@ -82,6 +89,7 @@
   let samples = [];
   function chart() {
     const panel = byID("chart");
+    const passive = byID("proxy-totals").hidden;
     if (!samples.length) {
       panel.replaceChildren(empty("Waiting for the first traffic interval."));
       return;
@@ -93,7 +101,7 @@
     svg.setAttribute("role", "img");
     const recent = samples.at(-1);
     svg.setAttribute("aria-label", "Traffic in five-second intervals. Latest interval, " +
-      number(recent.requests) + " requests, " + number(recent.rejected) + " rejected.");
+      number(recent.requests) + (passive ? " web requests." : " requests, " + number(recent.rejected) + " rejected."));
     function draw(tag, attrs, text) {
       const el = document.createElementNS(svg.namespaceURI, tag);
       for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
@@ -119,6 +127,7 @@
       draw("text", {x: x(i), y: h - 3, "text-anchor": "end"}, clock(samples[i].at));
     }
     for (const [key, color] of [["requests", "var(--teal)"], ["rejected", "var(--rust)"]]) {
+      if (passive && key === "rejected") continue;
       const points = samples.map((s, i) => x(i) + "," + y(s[key])).join(" ");
       if (key === "requests") {
         draw("polygon", {points: x(0) + "," + bottom + " " + points + " " + right + "," + bottom, fill: color, opacity: ".08"});
@@ -130,8 +139,8 @@
     samples.forEach((s, i) => {
       const rect = draw("rect", {x: x(i) - step / 2, y: 0, width: step, height: bottom, fill: "transparent"});
       const title = document.createElementNS(svg.namespaceURI, "title");
-      title.textContent = clock(s.at) + " · " + number(s.requests) + " requests · " +
-        number(s.forwarded) + " forwarded · " + number(s.rejected) + " rejected";
+      title.textContent = clock(s.at) + " · " + number(s.requests) + (passive ? " web requests" :
+        " requests · " + number(s.forwarded) + " forwarded · " + number(s.rejected) + " rejected");
       rect.append(title);
     });
     panel.replaceChildren(svg);
@@ -617,6 +626,9 @@
   }
 
   const eventLabels = {
+    ...activityLabels,
+    password_guessing: "Possible password guessing", origin_miss: "Page or method missing at origin",
+    origin_denied: "Access refused by origin",
     ...decoySignals,
     sandbox_started: "Sandbox started", sandbox_stopped: "Enforcement restored",
     ...decoyLabels,
@@ -656,6 +668,7 @@
   };
   const eventTitle = code => eventLabels[code] || readable(code);
   const eventNotes = {
+    password_guessing: "Repeated 401, 403 or 429 responses on one sign-in page. Check application login failures and rate limits.",
     decoys_enabled: "An operator applied the enabled decoy configuration on this instance.",
     decoys_disabled: "Interactive responses stopped. The directory stays reserved.",
     decoy_probe_limit: "Distinct denied or missing public paths triggered a short address cooldown.",
@@ -678,6 +691,10 @@
     artex_framework: "A product label matches an ARTEX family client. Check authorized work before changing policy.",
     artex_header: "A request contained a header name associated with ARTEX. Aegis records no header values in this event.",
     artex_canary_match: "A reserved path and a blocked ARTEX indicator occurred in the same signed session during one cooldown. Check for authorized activity. These signals cannot prove identity.",
+    route_activity: "A visitor or shared address encountered both missing and restricted paths on this route. Check broken links and expired logins.",
+    route_activity_table_full: "The tracker could not store a new history. Check traffic and the configured client limit.",
+    route_activity_pacing: "This request arrived before the suggested retry time on this route.",
+    route_activity_cooldown: "Requests continued during pacing. The temporary restriction expires automatically.",
     access_probing: "The application returned 401 or 403 on several distinct paths on one route. Check for expired sessions and shared addresses before tightening the limit.",
     artex_assessment: "The client identified itself as an ARTEX assessment. Anyone can send this label. Check your authorized testing schedule before changing the policy.",
     database_exposure: "Aegis blocked a public request to a database-backed HTTP route before it reached the site. Set access to private and require credentials for restricted data. Set allowPublicData to true only for data intended for public access.",
@@ -809,6 +826,16 @@
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  function notificationStatus(delivery) {
+    const line = byID("notification-status");
+    line.hidden = !delivery;
+    if (!delivery) return;
+    const provider = {discord: "Discord", telegram: "Telegram", slack: "Slack"}[delivery.provider];
+    const last = delivery.lastSentAt ? "Last sent " + stamp(delivery.lastSentAt) : "No messages sent yet";
+    const state = delivery.lastError ? "Delivery failed (" + delivery.lastError + ")" : last;
+    line.replaceChildren(element("span", provider, delivery.lastError ? "badge alert" : "badge"),
+      (delivery.mode === "high" ? " High severity only · " : " ") + state + " · " + number(delivery.sent) + " sent · " + number(delivery.failed) + " failed since startup");
+  }
   function protectionEvents(data, now) {
     const next = data || {entries: [], capacity: 256, total: 0};
     const changed = JSON.stringify(eventState) !== JSON.stringify(next);
@@ -822,11 +849,22 @@
   function warnings(data) {
     const items = [], ai = data.ai || {}, r = data.repository, m = data.metrics;
     const add = (severity, title, note, target, action, filters) => items.push({severity, title, note, target, action, filters});
+    const live = data.traffic?.entries || [];
+    if (data.traffic?.inputs?.some(i => i.state === "unavailable")) add("medium", "Audit input unavailable",
+      "Check log rotation, file permissions and the configured input path. Activity from this input is missing.", "live-activity", "Inspect inputs");
+    if (data.traffic?.history?.fault || data.traffic?.history?.missed) add("medium", "IP history may be incomplete",
+      "Some events may be missing from timelines and rankings. Check disk space, permissions and the missed write count.", "live-activity", "Check local history");
+    if (live.some(e => e.kind === "database" && e.severity === "high")) add("high", "Unusual database activity",
+      "Review exports, large reads or login changes against the database audit trail and backup schedule.", "live-activity", "Review database activity");
+    if (live.some(e => e.kind === "server" && e.severity === "high")) add("high", "Unusual server logins",
+      "Check repeated failures and any subsequent successful login with the account owner.", "live-activity", "Review server logins");
+    if (live.some(e => e.signal === "password_guessing")) add(live.some(e => e.signal === "password_guessing" && e.severity === "high") ? "high" : "medium", "Possible password guessing",
+      "Review repeated sign-in failures and application rate limits.", "live-activity", "Inspect login activity");
     if (data.sandbox?.saveFailed) add("medium", "Sandbox history could not be saved",
       "The dashboard is still collecting counts in memory. Check the configured history file.", "sandbox", "Review history");
     if (data.sandbox?.active) add("high", "Sandbox mode is active",
       "Aegis is forwarding public policy matches until " + stamp(data.sandbox.until) + " local time. Review projected blocks or restore enforcement now.", "sandbox", "Review sandbox");
-    else if (data.mode !== "enforce") add("high", "Policy is in observation mode",
+    else if (data.mode === "observe") add("high", "Policy is in observation mode",
       "Policy matches are recorded instead of blocked. Authentication and hard capacity checks still apply. Review the intended operating mode.", "rules", "Review local protections");
     if (r?.high) add("high", number(r.high) + " high-severity repository " + (r.high === 1 ? "finding" : "findings"),
       (r.changes?.newHigh ? number(r.changes.newHigh) + " new since the previous complete check. " : "") +
@@ -874,7 +912,7 @@
     if (m.upstreamFailures) add("medium", "Origin failures recorded",
       number(m.upstreamFailures) + " upstream failures since startup. Check application health and correlate with recent protection events.", "protection-log", "Inspect protection log");
     const recentSignals = localEvents.filter(e =>
-      ["reconnaissance_like", "access_probing", "mixed_violations"].includes(e.code));
+      ["reconnaissance_like", "access_probing", "route_activity", "mixed_violations"].includes(e.code));
     if (recentSignals.length) add("medium", "Recent probing or input violations",
       number(recentSignals.length) + " detection signals in the retained 15-minute window. Correlate the rule evidence with nearby events and traffic before changing policy.",
       "protection-log", "Investigate detection signals", {action: "signal", window: "15", source: "local"});
@@ -889,6 +927,9 @@
       heading.append(element("h3", item.title), element("span", item.severity, "badge severity-" + item.severity));
       const link = element("a", item.action, "warning-link");
       link.href = "#" + item.target;
+      if (item.target === "live-activity") link.onclick = () => filterLive(
+        item.title.includes("database") ? "database" : item.title.includes("server") ? "server" : "all",
+        item.title.includes("password") ? "login" : "all");
       if (item.filters) link.onclick = () => {
         resetLogFilters();
         for (const [key, value] of Object.entries(item.filters)) byID("log-" + key).value = value;
@@ -899,11 +940,50 @@
     });
     byID("warnings-list").replaceChildren(...(cards.length ? cards : [empty("No current warnings from the available checks. Traffic and protection events remain available below.")]));
   }
+  function trafficOverview(data) {
+    const passive = data.mode === "logs-only";
+    const showFeeds = passive && data.ai?.action === "off";
+    byID("monitor-card").hidden = showFeeds;
+    byID("feed-card").hidden = !showFeeds;
+    byID("rules").hidden = document.querySelector('nav a[href="#rules"]').hidden = passive;
+    byID("reviews").hidden = document.querySelector('nav a[href="#reviews"]').hidden = showFeeds;
+    const summary = document.querySelector(".summary"), assessment = byID("security-assessment");
+    if (passive && summary.nextElementSibling !== assessment) assessment.before(summary);
+    if (!passive && summary.previousElementSibling !== byID("challenge-panel")) byID("challenge-panel").after(summary);
+    for (const id of ["restriction-tile","rejected-tile","proxy-totals","rejected-key"]) byID(id).hidden = passive;
+    for (const id of ["source-tile","flagged-tile","passive-totals","passive-note"]) byID(id).hidden = !passive;
+    put("posture-note", passive ? "Proxy off · Read only" : data.mode === "monitor" ? "Inline · Safety checks apply" : "Current operating mode");
+    put("traffic-title", passive ? "Monitored activity" : "Site traffic");
+    put("chart-title", passive ? "Web request volume" : "Request volume");
+    badge("mode", modeName(data.mode), passive || data.mode === "enforce" ? "good" : "warn");
+    if (!passive) return;
+    const t = data.traffic, b = t.breakdown;
+    put("passive-note", number(b.retained) + " events in the last 15 minutes · Up to " + number(t.capacity) + " across all inputs");
+    for (const area of ["web","server","database"]) put("passive-" + area, number(b.byArea[area] || 0));
+    put("passive-high", number(b.bySeverity.high || 0));
+    put("passive-flagged", number(b.flagged));
+    put("passive-sources", number(b.knownSources));
+    if (!showFeeds) return;
+    const inputs = t.inputs || [];
+    const following = inputs.filter(i => i.state === "following").length;
+    badge("feed-status", number(following) + " / " + number(inputs.length) + " following", following === inputs.length ? "good" : "warn");
+    byID("feed-list").replaceChildren(...inputs.map(i => {
+      const item = element("li", undefined, i.state);
+      const state = element("small", readable(i.state), i.state === "following" ? "sr-only" : "");
+      item.append(element("strong",i.id),element("span",i.format),state,element("b",number(i.events)));
+      return item;
+    }));
+    const ignored = inputs.reduce((n,i) => n + i.ignored, 0);
+    put("feed-note", number(t.total) + " events · " + number(ignored) + " ignored lines since start");
+  }
+  byID("source-tile").onclick = () => filterLive("all","all");
+  byID("flagged-tile").onclick = () => filterLive("all","attention");
+
   function operations(data) {
     siteOrigin = data.site?.origin || "";
     put("site-origin", siteOrigin || "Protected site");
     put("posture-label", modeName(data.mode));
-    byID("posture-label").classList.toggle("warning", data.mode !== "enforce");
+    byID("posture-label").classList.toggle("warning", !["enforce","logs-only","monitor"].includes(data.mode));
     put("restrictions-heading", data.sandbox?.active ? "Projected restrictions" : "Active restrictions");
     put("active-restrictions", number((data.ai?.activeCooldowns || 0) + (data.ai?.activePacing || 0)));
     const latest = samples.at(-1);
@@ -911,6 +991,7 @@
     const percent = data.metrics.requests ? total(data.metrics.rejected) * 100 / data.metrics.requests : 0;
     put("block-rate", new Intl.NumberFormat(undefined, {maximumFractionDigits: 1}).format(percent) + "%");
     warnings(data);
+    notificationStatus(data.notifications);
     protectionEvents(data.protectionEvents, data.now);
   }
 
@@ -920,12 +1001,12 @@
     ["no_findings", ["No findings", "good"]]
   ]);
   const trafficRisk = new Map([
-    ["quiet", ["Quiet", ""]], ["access_attempts", ["Access attempts", "warn"]],
+    ["quiet", ["Quiet", ""]], ["access_attempts", ["Access attempts", "warn"]], ["flagged", ["Flagged activity", "warn"]],
     ["pressure", ["Traffic pressure", "warn"]],
     ["sustained_pressure", ["Sustained pressure", "warn"]],
     ["suspicious", ["Suspicious activity", "warn"]], ["likely_attack", ["Likely attack", "alert"]]
   ]);
-  function securityAssessment(data) {
+  function securityAssessment(data, passive) {
     const available = !!data && typeof data === "object" && !Array.isArray(data);
     byID("security-assessment").hidden = !available;
     byID("assessment-note").hidden = data?.truncated !== true;
@@ -944,11 +1025,21 @@
       data.coverage === "unchecked" ? "No site checks have run." : "Check coverage unavailable.");
     put("assessment-window", data.windowSeconds === 300 ? "Access and load · Last 5 minutes" : "Access and load");
     badge("assessment-traffic", ...(trafficRisk.get(data.traffic) || ["Unknown", ""]));
+    if (passive && data.monitored) {
+      const a = data.monitored;
+      put("assessment-window", "Monitored activity · Last 5 minutes");
+      put("assessment-access", count(a.signInDenied, "web sign-in refusal") + " · " + count(a.loginFailed, "failed login"));
+      put("assessment-database", count(a.databaseFlags, "flagged database event"));
+      put("assessment-pressure", count(a.flagged, "flagged event") + " · " + count(a.high, "high severity", "high severity"));
+      put("assessment-response", "");
+      return;
+    }
     put("assessment-access", count(data.accessDenials, "access denial") + " · " + count(data.protectedRequests, "protected request"));
     put("assessment-database", count(data.databaseExposures, "public data request blocked", "public data requests blocked"));
     put("assessment-pressure", count(data.pressure, "rate or capacity refusal") +
       (data.sustainedPressure === true ? " · Sustained load" : ""));
-    put("assessment-response", count(data.aiAlerts, "AI alert") + " · " + count(data.mitigations, "mitigation"));
+    put("assessment-response", count(data.aiAlerts, "AI alert") + " · " + count(data.mitigations, "mitigation") +
+      (data.monitored ? " · " + count(data.monitored.flagged, "flagged monitored event") : ""));
   }
 
   const verdicts = {confirmed: "Confirmed", false_positive: "False positive", unreviewed: "Unreviewed"};
@@ -958,7 +1049,7 @@
   const percent = rate => (100 * rate).toFixed(1) + "%";
   const minute = start => stamp(start * 1000);
   const outdatedReviews = new Map();
-  let reports = [], selected, baselines, reviewReady = false, savingReview = false;
+  let reports = [], selected, baselines, daily, reviewReady = false, savingReview = false;
   function incidentNotice(message, error = false) {
     put("incident-notice", message);
     byID("incident-notice").classList.toggle("warning", error);
@@ -977,7 +1068,7 @@
       byID("intel-baselines").replaceChildren(empty("Waiting for the first complete minute of traffic."));
       return;
     }
-    const labels = ["Route", "Samples", "Average / min", "Refusal rate", "Last minute", "Requests", "Refusals", "Alerts"];
+    const labels = ["Route or input", "Samples", "Average / min", "Failure rate", "Last minute", "Events", "Failures", "Alerts"];
     const body = table("intel-baselines", labels);
     for (const b of rows) {
       const last = b.last?.start ? b.last : null;
@@ -988,6 +1079,41 @@
       labels.forEach((label, i) => { tr.cells[i].dataset.label = label; });
     }
   }
+  function trafficDays(days, today) {
+    const key = JSON.stringify([today, days]);
+    if (daily === key) return;
+    daily = key;
+    if (!days.length) {
+      put("intel-weeks", "");
+      byID("intel-daily").replaceChildren(empty("Waiting for the first saved traffic totals."));
+      return;
+    }
+    const date = offset => new Date(Date.parse(today) - offset * 86400000).toISOString().slice(0, 10);
+    const week = end => {
+      const first = date(end + 7), last = date(end);
+      const saved = days.filter(day => day.date >= first && day.date < last);
+      if (!saved.length) return "no saved totals";
+      const totalFor = key => saved.reduce((sum, d) => sum + (d[key] || 0), 0);
+      return number(totalFor("requests")) + " proxy requests" +
+        (totalFor("webEvents") ? " · " + number(totalFor("webEvents")) + " web records" : "") +
+        (totalFor("serverEvents") ? " · " + number(totalFor("serverEvents")) + " server events" : "") +
+        (totalFor("databaseEvents") ? " · " + number(totalFor("databaseEvents")) + " database events" : "") +
+        (saved.length === 7 ? "" : " (" + saved.length + " of 7 days recorded)");
+    };
+    put("intel-weeks", "Last 7 full UTC days · " + week(0) + "   /   Previous 7 · " + week(7));
+    const labels = ["Date", "Proxy", "Forwarded", "Rejected", "Observed", "Origin errors"];
+    const audited = days.some(d => d.webEvents || d.serverEvents || d.databaseEvents);
+    if (audited) labels.push("Web log", "Server", "Database");
+    labels.push("ARTEX");
+    const body = table("intel-daily", labels);
+    for (const d of [...days].reverse()) {
+      const tr = row(body, [d.date + (d.date === today ? " · today" : ""), number(d.requests),
+        number(d.forwarded), number(d.rejected), number(d.observed), number(d.upstreamFailures),
+        ...(audited ? [number(d.webEvents || 0), number(d.serverEvents || 0), number(d.databaseEvents || 0)] : []), number(d.artex || 0)]);
+      labels.forEach((label, i) => { tr.cells[i].dataset.label = label; });
+    }
+  }
+
   function incidentList() {
     const list = byID("incident-list");
     if (!reports.length) {
@@ -1002,8 +1128,11 @@
       button.setAttribute("aria-pressed", String(r === selected));
       button.title = r.id;
       const title = element("span", undefined, "heading");
-      title.append(element("span", r.priority, "badge severity-" + r.priority), element("small", verdicts[r.review]));
-      button.append(title, element("strong", eventTitle(r.trigger)), element("small", r.scope + " · " + stamp(r.last)));
+      title.append(element("span", r.severity, "badge severity-" + r.severity), element("small", verdicts[r.review]));
+      const sources = r.sources ? (r.sourcesApproximate ? "≈ " : "") + number(r.sources) +
+        (r.sources === 1 ? " source" : " sources") : "Sources unavailable";
+      button.append(title, element("strong", eventTitle(r.trigger)), element("small", r.scope + " · " + sources),
+        element("small", stamp(r.last)));
       button.onclick = () => selectIncident(r);
       return button;
     });
@@ -1028,7 +1157,7 @@
         "omitted", "related", "review", "history"]) byID("incident-" + id).replaceChildren();
       return;
     }
-    badge("incident-priority", r.priority + " priority", "severity-" + r.priority);
+    badge("incident-priority", r.severity + " severity", "severity-" + r.severity);
     put("incident-title", eventTitle(r.trigger));
     put("incident-id", r.id);
     put("incident-span", stamp(r.first) + " – " + stamp(r.last) + " · " + readable(r.status) +
@@ -1036,8 +1165,8 @@
     put("incident-summary", r.summary);
     const a = r.anomaly;
     put("incident-anomaly", a ? "At " + minute(a.actual.start) + " · " + number(a.actual.requests) +
-      " requests and " + number(a.actual.refusals) + " refusals. Expected " + a.expectedRequests.toFixed(1) +
-      " requests per minute and " + percent(a.expectedRefusalRate) + " refusals across " + number(a.samples) + " samples." : "");
+      " events and " + number(a.actual.refusals) + " refusals or failures. Expected " + a.expectedRequests.toFixed(1) +
+      " events per minute and " + percent(a.expectedRefusalRate) + " refusals or failures across " + number(a.samples) + " samples." : "");
     put("incident-step", r.nextStep);
     const job = r.investigation, advice = job?.advice;
     put("incident-advice", advice ? "AI advice · " + readable(advice.disposition) + " · " + advice.priority +
@@ -1071,18 +1200,18 @@
     byID("incident-history").replaceChildren(...(r.feedback || []).map(entry =>
       element("p", stamp(entry.at) + " · " + verdicts[entry.verdict] + " · " + entry.instance)));
   }
-  function intelligence(data) {
+  function intelligence(data, now) {
     byID("intelligence-nav").hidden = byID("intelligence").hidden = !data;
     if (!data) {
       reports = [];
       outdatedReviews.clear();
-      baselines = selected = undefined;
+      daily = baselines = selected = undefined;
       savingReview = false;
       reviewControls(false);
       incidentDetail();
       incidentNotice("");
       for (const id of ["intel-health", "intel-instance", "intel-sync", "intel-instances", "intel-drift",
-        "intel-sharing", "intel-losses", "intel-policy", "intel-baselines", "incident-list", "incident-count"]) put(id, "");
+        "intel-sharing", "intel-losses", "intel-policy", "intel-baselines", "intel-daily", "intel-weeks", "incident-list", "incident-count"]) put(id, "");
       return;
     }
     badge("intel-health", "Sync · " + data.health, data.health === "ready" ? "good" : "warn");
@@ -1095,6 +1224,7 @@
     put("intel-losses", number(data.dropped) + " dropped · " + number(data.lateRequests) + " late requests · " +
       number(data.evicted) + " evicted");
     put("intel-policy", "Policy · " + data.policy);
+    trafficDays(data.daily || [], now.slice(0, 10));
     const rows = data.baselines || [];
     if (JSON.stringify(baselines) !== JSON.stringify(rows)) trafficBaselines(rows);
     baselines = rows;
@@ -1123,7 +1253,7 @@
       "events", "durationSeconds", "accessDenials", "policyViolations", "pressure", "collection", "mitigations",
       "recoveries", "highFindings", "priorConfirmed", "priorFalsePositives", "baselineAlerts", "traces", "instance",
       "route", "code", "action", "count", "omitted", "related", "review", "feedback", "at", "verdict", "investigation",
-      "state", "started", "input", "advice", "disposition", "priority", "nextStep", "confidence", "anomaly", "actual",
+      "state", "started", "input", "advice", "disposition", "priority", "severity", "sources", "sourcesApproximate", "highPasswordFailures", "peakPasswordFailures", "nextStep", "confidence", "anomaly", "actual",
       "start", "requests", "refusals", "expectedRequests", "expectedRefusalRate", "samples", "reason", "status", "summary"];
     const report = JSON.parse(JSON.stringify(selected, fields));
     report.codes = Object.fromEntries(Object.entries(selected.codes || {}).filter(([code, count]) =>
@@ -1336,6 +1466,7 @@
 
   const sandboxControls = byID("sandbox-controls"), sandboxDuration = byID("sandbox-duration");
   const sandboxLabels = {
+    ...activityLabels,
     client_policy: "Client indicator", agent_cooldown: "Agent session cooldown", probing_cooldown: "Probing cooldown",
     access_cooldown: "Access cooldown", route_group_cooldown: "Route group cooldown",
     client_rate: "Client rate", site_rate: "Site rate", route_client_rate: "Route client rate",
@@ -1346,7 +1477,7 @@
   };
   const sandboxRoute = id => id === "(site)" ? "Site default" : id;
   const sandboxRule = id => sandboxLabels[id] || readable(id);
-  const modeName = mode => mode === "sandbox" ? "Sandbox" : mode === "enforce" ? "Enforcing" : "Observing";
+  const modeName = mode => mode === "logs-only" ? "Logs only" : mode === "monitor" ? "Monitor only" : mode === "sandbox" ? "Sandbox" : mode === "enforce" ? "Enforcing" : "Observing";
   let sandboxState, sandboxRange = "hours", sandboxSelection;
   function sandboxWindow() {
     const all = sandboxState[sandboxRange];
@@ -1521,11 +1652,942 @@
     }
   };
 
+  // The live panel never persists its source labels or search terms.
+  let liveData, liveMinute, liveGroupPage = 0, livePage = 0, liveView = "all", liveFocus = "all";
+  const liveQuery = byID("live-search");
+  const liveLabels = {
+    read: "Read", write: "Write", connect: "Connection", disconnect: "Disconnect", statement: "Statement",
+    accepted: "Connection accepted", denied: "Connection denied", dump_completed: "Dump completed", export: "Export",
+    schema: "Schema change",
+    database_port: "Database port", network_denied: "Connection refused", remote_access_port: "Remote access port",
+    admin_visit: "Admin area visited", signin_denied: "Sign-in refused", login_failed: "Login failed",
+    login_success: "Login succeeded", login_burst: "Repeated login failures", login_burst_high: "Login failure spike",
+    login_after_failures: "Login after failures", artex_indicator: "ARTEX indicator",
+    database_dump_completed: "Dump reported complete", database_export: "Possible export",
+    database_export_failed: "Export failed", database_bulk_read: "Large result", database_schema: "Schema or access change",
+    database_error: "Database error", dump_client: "Dump client label", http_error: "Server error",
+    access_refused: "Access refused", password_guessing: "Possible password guessing"
+  };
+  const liveName = code => liveLabels[code] || eventTitle(code);
+  const liveMatches = {
+    all: () => true, attention: e => e.severity !== "info",
+    login: e => Boolean(e.loginOutcome),
+    admin: e => ["/admin", "/wp-admin", "/phpmyadmin", "/administrator"].includes(e.target),
+    artex: e => e.family === "artex",
+    exports: e => e.kind === "database" && (["export", "dump_completed"].includes(e.action) ||
+      e.signal === "database_bulk_read" || e.family === "dump_client")
+  };
+  // All group counts use the full retained selection, independently of the event page.
+  const liveDimensions = {
+    source: "Source", route: "Route", target: "Target", input: "Input", action: "Activity",
+    status: "HTTP status", method: "HTTP method", login: "Login outcome", port: "Network port",
+    family: "Client label", signal: "Review signal", severity: "Severity", reason: "Reason or result"
+  };
+  const groupChoice = byID("live-group"), liveFilters = new Map();
+  for (const [value, label] of Object.entries(liveDimensions)) groupChoice.add(new Option(label, value));
+  const liveAreas = {web: "Site", server: "Server", database: "Database"};
+  const liveSeverity = {info: "Routine", low: "Low", medium: "Medium", high: "High"};
+  function liveValue(e, key) {
+    if (key === "port") return e.port ? e.protocol.toUpperCase() + " " + e.port : "";
+    if (key === "login") return e.loginOutcome || "";
+    return String(e[key] ?? "");
+  }
+  function liveGroupName(key, value) {
+    if (!value) return key === "signal" ? "No signal" : key === "source" ? "Unavailable" : "Unspecified or unrelated";
+    if (key === "severity") return liveSeverity[value];
+    if (key === "family" && value === "artex") return "ARTEX";
+    if (key === "login" && value === "login_visit") return "Sign-in page visited";
+    return ["signal","reason","action","login"].includes(key) ? liveName(value) : value;
+  }
+  function filterLive(view, focus, query = "", exact) {
+    liveFilters.clear();
+    if (exact) liveFilters.set(exact, query);
+    liveView = view;
+    liveFocus = focus;
+    liveQuery.value = exact ? "" : query;
+    groupChoice.value = view === "web" ? "route" : view === "all" && !exact ? "source" : "action";
+    resetLivePages();
+  }
+  function resetLivePages() {
+    liveGroupPage = livePage = 0;
+    renderLive();
+  }
+  function toggleGroup(key, value) {
+    if (liveFilters.get(key) === value) liveFilters.delete(key);
+    else liveFilters.set(key, value);
+    resetLivePages();
+  }
+  function liveSummary(events) {
+    const sources = new Set(events.map(e => e.source).filter(Boolean));
+    const counts = {info:0, low:0, medium:0, high:0};
+    let rows = 0n, bytes = 0n, missing = 0;
+    for (const e of events) {
+      counts[e.severity]++;
+      if (!e.source) missing++;
+      if (e.rows) rows += BigInt(e.rows);
+      if (e.bytes) bytes += BigInt(e.bytes);
+    }
+    const stat = (label, value, key) => {
+      const box = element("div");
+      const n = element(key ? "button" : "strong", value);
+      if (key) {
+        n.className = "severity-" + key;
+        n.setAttribute("aria-label", "Filter " + label.toLowerCase() + " events");
+        n.setAttribute("aria-pressed", String(liveFilters.get("severity") === key));
+        n.onclick = () => toggleGroup("severity", key);
+      }
+      const dd = element("dd");
+      dd.append(n);
+      box.append(element("dt", label), dd);
+      return box;
+    };
+    const totals = byID("live-totals");
+    totals.replaceChildren(stat("Events", number(events.length)), stat("Known sources", number(sources.size)),
+      ...Object.keys(counts).map(k => stat(liveSeverity[k], number(counts[k]), k)));
+    const parts = [];
+    if (missing) parts.push(number(missing) + " without a source");
+    if (rows) parts.push(number(rows) + " reported rows");
+    if (bytes) parts.push(number(bytes) + " reported bytes");
+    if (parts.length) totals.append(element("div", parts.join(" · "), "live-volume"));
+  }
+  function liveBreakdown(events) {
+    const key = groupChoice.value, grouped = new Map();
+    for (const e of events) {
+      const name = liveValue(e, key);
+      const g = grouped.get(name) || {name, total:0, flagged:0, high:0, sources:new Set(), inputs:new Set(), first:e.at, last:e.at};
+      g.total++;
+      if (e.severity !== "info") g.flagged++;
+      if (e.severity === "high") g.high++;
+      if (e.source) g.sources.add(e.source);
+      g.inputs.add(e.input);
+      if (Date.parse(e.at) < Date.parse(g.first)) g.first = e.at;
+      if (Date.parse(e.at) > Date.parse(g.last)) g.last = e.at;
+      grouped.set(name, g);
+    }
+    const groups = [...grouped.values()].sort((a,b) => b.total-a.total || b.high-a.high || a.name.localeCompare(b.name));
+    const pageSize = 5;
+    liveGroupPage = Math.min(liveGroupPage, Math.max(0, Math.ceil(groups.length/pageSize)-1));
+    const start = liveGroupPage*pageSize, end = Math.min(groups.length, start+pageSize);
+    byID("live-group-prev").disabled = !start;
+    byID("live-group-next").disabled = end === groups.length;
+    for (const id of ["live-group-prev","live-group-next"]) byID(id).hidden = groups.length <= pageSize;
+    put("live-group-range", groups.length ? (start+1) + "–" + end + " of " + number(groups.length) +
+      (key === "source" ? " groups · Select a source to open its timeline" : " groups · Select a group to filter the log") : "No groups for these filters");
+    if (!groups.length) { put("live-groups", ""); return; }
+    const bySource = key === "source";
+    const labels = [liveDimensions[key], "Events", "Share", bySource ? "Inputs" : "Known sources", "Flagged", "High", "First seen", "Last seen"];
+    const body = table("live-groups", labels);
+    for (const g of groups.slice(start, end)) {
+      const button = bySource && g.name ? sourceLink(g.name) : element("button", liveGroupName(key,g.name));
+      if (!bySource || !g.name) {
+        button.setAttribute("aria-pressed", String(liveFilters.get(key) === g.name));
+        button.onclick = () => toggleGroup(key,g.name);
+      }
+      const tr = row(body, [button, number(g.total), percent(g.total/events.length),
+        number(bySource ? g.inputs.size : g.sources.size), number(g.flagged),
+        element("span", number(g.high), g.high ? "badge severity-high" : ""), clock(g.first), clock(g.last)]);
+      labels.forEach((label,i) => {tr.cells[i].dataset.label = label;});
+    }
+  }
+  const liveDialog = byID("live-detail");
+  let detailEvent;
+  function clearLiveDetail() {
+    if (liveDialog.open) liveDialog.close();
+    detailEvent = undefined;
+    for (const id of ["live-detail-title","live-guidance","live-fields","event-story","event-evidence"]) put(id,"");
+  }
+  liveDialog.oncancel = clearLiveDetail;
+  byID("live-detail-close").onclick = clearLiveDetail;
+  function liveAdvice(e) {
+    switch (e.signal) {
+      case "password_guessing": case "signin_denied":
+        return "Check the sign-in page’s authentication and rate-limit records. A 429 can reflect throttling before the password was checked.";
+      case "login_after_failures": case "login_burst": case "login_burst_high": case "login_failed":
+        return "Check the original authentication record and any later session. Several accounts can share a source address.";
+      case "database_export": case "database_export_failed": case "database_dump_completed": case "database_bulk_read": case "dump_client":
+        return "Compare the result, account and destination with scheduled backups. Only a successful completion record confirms a reported dump.";
+      case "database_schema": return "Check the change against approved migrations and permission changes.";
+      case "admin_visit": return "Review the response and the application’s access records. A visit alone does not establish access.";
+      case "network_denied": case "remote_access_port": case "database_port":
+        return "Verify the listener and firewall decision. A network connection alone cannot confirm authentication.";
+    }
+    if (e.family === "artex") return "The request matched an ARTEX indicator. Compare the timing with authorized tests and check what the application returned.";
+    return eventNotes[e.signal] || "Compare this event with the other activity from its source and input at the same time.";
+  }
+  const inputFormats = {ssh:"SSH",windows:"Windows logon",network:"Network",web:"Web log",caddy:"Caddy",
+    postgresql:"PostgreSQL",mysql:"MySQL",database:"Database audit",proxy:"Aegis proxy"};
+  function evidencePath(e) {
+    return e.publicPath ? e.publicPath + (e.descendant ? " (subpath hidden)" : "") :
+      e.target || (e.route ? "route " + e.route : "an unclassified path");
+  }
+  function eventStory(e) {
+    const actor = e.source ? "This source" : "An unidentified source";
+    if (e.kind === "web") {
+      const result = e.status ? "The response was HTTP " + e.status + "." : "No final response was recorded.";
+      const policy = {forwarded:"Aegis forwarded it to the application.",blocked:"Aegis blocked it locally.",
+        local:"Aegis handled it locally.",observed:"The access log recorded the request."}[e.action];
+      return [actor + " sent " + e.method + " to " + evidencePath(e) + ".", policy, result,
+        e.loginOutcome === "login_visit" && "A page response alone cannot confirm a successful login."].filter(Boolean).join(" ");
+    }
+    if (e.port) return actor + " contacted " + liveValue(e,"port") + ". The network log recorded " +
+      ({accepted:"an accepted connection",denied:"a denied connection",connect:"a connection attempt"}[e.action] || "network activity") + ".";
+    const input = inputFormats[e.format] || e.input;
+    if (e.action === "login_success" || e.action === "login_failed") {
+      return input + " recorded a " + (e.action === "login_success" ? "successful" : "failed") +
+        " login" + (e.authMethod ? " using " + e.authMethod : "") + (e.target ? " for " + readable(e.target) : "") + ".";
+    }
+    const result = {failed:"The operation failed.",success:"The input reported success."}[e.reason];
+    return input + " recorded " + (e.command ? e.command + " (" + liveName(e.action).toLowerCase() + ")" :
+      liveName(e.action).toLowerCase()) + " on " + e.input + ". " +
+      (result || "The record does not confirm completion.");
+  }
+  function showLiveDetail(e) {
+    detailEvent = e;
+    put("live-detail-title", e.signal ? liveName(e.signal) : liveAreas[e.kind] + " activity");
+    put("event-story", eventStory(e));
+    const evidence = e.signal && flagExplanation(e);
+    byID("event-evidence").hidden = !evidence;
+    put("event-evidence", evidence || "");
+    put("live-guidance", liveAdvice(e));
+    const format = e.format || liveData.inputs.find(i => i.id === e.input)?.format;
+    const fields = [
+      ["Seen (UTC)", e.at], [sourceView?.history ? "Archive record" : "Live event", "#" + e.id], ["Source", e.source || "Unavailable"],
+      ["Address from", e.addressField && readable(e.addressField)],
+      ["Area", liveAreas[e.kind]], ["Input", e.input + (format ? " · " + inputFormats[format] : "")],
+      ["Severity", liveSeverity[e.severity]], ["Activity", liveName(e.action)],
+      ["Route", e.route], [e.descendant ? "Matched prefix" : "Known path", e.publicPath],
+      ["Target", e.target && e.target !== e.publicPath && e.target], ["Method", e.method], ["HTTP status", e.status],
+      ["HTTP version",e.httpVersion],["Query", e.hasQuery && "Present · values discarded"],
+      ["Response size", e.responseBytes != null && number(e.responseBytes) + " bytes"],
+      ["Duration", e.durationUs != null && number(e.durationUs/1000) + " ms"],
+      ["Traffic mode",e.monitor && "Monitor only"], ["Matched indicator", e.indicator && liveName(e.indicator)],
+      ["Destination port", liveValue(e,"port")], ["Client port",e.clientPort], ["Authentication",e.authMethod],
+      ["Windows event ID",e.windowsEvent], ["Logon type",e.logonType],
+      ["Database command",e.command],["Audit class",e.auditClass],["Database error code",e.resultCode],
+      ["Login", liveMatches.login(e) && liveGroupName("login",liveValue(e,"login"))],
+      ["Failures from source", e.attempts], ["Page refusals (all sources)", e.pageFailures],
+      ["Window", e.windowSeconds && number(e.windowSeconds) + " s"], ["Client label", e.family && liveGroupName("family",e.family)],
+      ["Signal", e.signal], ["Reason or result", e.reason], ["Reported rows", e.rows && number(e.rows)],
+      ["Reported bytes", e.bytes && number(e.bytes)]
+    ];
+    byID("live-fields").replaceChildren(...fields.filter(([,v]) => v).flatMap(([k,v]) => {
+      const field = element("dd");
+      field.append(k === "Source" && e.source ? sourceLink(e.source) : v);
+      return [element("dt",k), field];
+    }));
+    liveDialog.scrollTop = 0;
+    liveDialog.showModal();
+  }
+  // Source exploration is independent of the live table's filters and pages.
+  const sourceDialog = byID("source-timeline");
+  const sourceBatch = 30;
+  let sourceView;
+  function sourceLink(label) {
+    const button = element("button", label, "source-link");
+    button.title = "Open source timeline";
+    button.setAttribute("aria-haspopup", "dialog");
+    button.onclick = () => openSource(label);
+    return button;
+  }
+  function closeSource() {
+    sourceView?.controller?.abort();
+    sourceView = undefined;
+    if (sourceDialog.open) sourceDialog.close();
+    for (const id of ["address","period","state","totals","routes","route-count","high","reasons","count","events","retention","visits","day","range"]) {
+      put("source-" + id, "");
+    }
+    byID("source-more").hidden = byID("source-reset").hidden = true;
+    byID("source-frequency").hidden = byID("source-paging").hidden = byID("source-window").hidden = true;
+    byID("source-order").value = "desc";
+  }
+  function openSource(source, lookup = false, history = Boolean(liveData.history && !paused)) {
+    clearLiveDetail();
+    if (sourceDialog.open) return;
+    sourceView = {source, events: [], key: "all", limit: sourceBatch, lookup, history, offset: 0};
+    byID("source-window").hidden = !liveData.history || paused;
+    put("source-window", history ? "Live only" : "30-day history");
+    put("source-address", source);
+    byID("source-filter").disabled = true;
+    put("source-state", "Loading activity…");
+    sourceDialog.showModal();
+    sourceDialog.querySelector(".source-body").scrollTop = 0;
+    refreshSource(liveData);
+  }
+  byID("live-lookup").onclick = () => openSource(liveQuery.value.trim().toLowerCase(), true);
+  liveQuery.onkeydown = e => {
+    if (e.key === "Enter" && !byID("live-lookup").hidden && !byID("live-lookup").disabled) byID("live-lookup").click();
+  };
+  byID("source-window").onclick = () => {
+    const {source,history} = sourceView;
+    closeSource();
+    openSource(source, true, !history);
+  };
+  byID("source-close").onclick = sourceDialog.oncancel = closeSource;
+  byID("source-filter").onclick = () => {
+    const source = sourceView.source;
+    closeSource();
+    filterLive("all", "all", source, "source");
+    byID("live-activity").scrollIntoView({block:"start"});
+    byID("live-search").focus();
+  };
+  // The expanded ring is read on demand, never shipped with every status poll.
+  async function refreshSource(data, force = false) {
+    const view = sourceView;
+    if (force) {
+      view.controller?.abort();
+      view.controller = undefined;
+      put("source-state","Loading activity…");
+    }
+    if (view.controller || view.invalid || (view.history && detailEvent)) return;
+    if (!view.history && (paused || (!view.lookup && data.timelineCapacity === data.capacity && data.timelineMinutes === 15))) {
+      updateSource(view, data.entries.filter(e => e.source === view.source), data.total > data.capacity);
+      return;
+    }
+    const newest = data.entries.find(e => e.source === view.source)?.id;
+    if (view.history && !force && view.page && !view.retry && Date.now() - view.updated < 60000 &&
+        (view.offset || (view.newest === newest && data.total - view.total < data.capacity))) return;
+    const query = {source:view.source, viewId:data.viewId};
+    if (view.history) Object.assign(query,{history:true,key:view.key,value:view.value,offset:view.offset,
+      oldest:byID("source-order").value === "asc", through:view.offset ? view.page?.through : 0});
+    const controller = view.controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 7000);
+    try {
+      const response = await fetch("/api/traffic/source", {...requestOptions, method: "POST",
+        headers: {"X-Aegis-CSRF-Token": csrfToken, "Content-Type": "application/json"},
+        body: JSON.stringify(query), signal: controller.signal});
+      if (sourceView !== view || controller !== view.controller) return;
+      if (response.status === 401 || response.status === 403) return signout("Your session expired. Sign in again.");
+      if (response.status === 409) return closeSource();
+      if (response.status === 400) {
+        view.invalid = true;
+        put("source-state", "Enter a complete source address.");
+        return;
+      }
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (sourceView !== view || controller !== view.controller) return;
+      view.source = result.source;
+      view.lookup = false;
+      put("source-address", view.source);
+      if (view.history) {
+        Object.assign(view,{newest,total:data.total,updated:Date.now(),retry:false});
+        updateHistory(view,result);
+      } else updateSource(view, result.entries, result.overwritten);
+    } catch {
+      if (sourceView === view && controller === view.controller) {
+        view.retry = true;
+        put("source-state", "Timeline unavailable · retrying");
+      }
+    } finally {
+      clearTimeout(timeout);
+      if (view.controller === controller) view.controller = undefined;
+    }
+  }
+  function updateHistory(v,page) {
+    v.page = page;
+    v.events = page.entries;
+    v.offset = page.offset;
+    if (detailEvent && !page.entries.some(e => e.id === detailEvent.id && e.at === detailEvent.at)) clearLiveDetail();
+    put("source-state", v.offset ? "History · page held" : "30-day history");
+    put("source-period", page.visits ? "First seen " + stamp(page.first) + " · Last seen " + stamp(page.last) :
+      "No saved events for this IP in the last 30 days");
+    byID("source-filter").disabled = !page.visits;
+    const days = Object.entries(page.days).sort(([a],[b]) => b.localeCompare(a));
+    const plural = (n,label) => number(n) + " " + label + (n === 1 ? "" : "s");
+    put("source-visits", [plural(page.visits,"visit"), plural(page.returns,"return"),
+      plural(days.length,"active day")].join(" · "));
+    byID("source-frequency").hidden = false;
+    const day = byID("source-day");
+    day.replaceChildren(new Option("All active days · UTC",""),...days.map(([date,d]) =>
+      new Option([date + " UTC",plural(d.events,"event"),plural(d.visits,"visit start"),number(d.flagged)+" flagged"].join(" · "),date)));
+    day.value = v.key === "day" ? v.value : "";
+    put("source-retention", "Saved locally for 30 days. " + (liveData.history?.fault || liveData.history?.missed ?
+      "Some writes failed. This history may be incomplete." : "Counts cover all recorded activity from this address."));
+    renderSource();
+    if (v.goTop) {
+      const scroller = sourceDialog.querySelector(".source-body");
+      scroller.scrollTop += sourceDialog.querySelector(".source-tools").getBoundingClientRect().top - scroller.getBoundingClientRect().top;
+      v.goTop = false;
+    }
+  }
+  function changeHistoryPage(offset) {
+    sourceView.offset = offset;
+    refreshSource(liveData,true);
+  }
+  byID("source-day").onchange = e => chooseSourceFilter(e.target.value ? "day" : "all", e.target.value || undefined);
+  byID("source-prev").onclick = () => {sourceView.goTop = true; changeHistoryPage(Math.max(0,sourceView.offset-sourceBatch));};
+  byID("source-next").onclick = () => {sourceView.goTop = true; changeHistoryPage(sourceView.offset+sourceBatch);};
+  function updateSource(view, events, overwritten) {
+    const capacity = paused ? liveData.capacity : liveData.timelineCapacity;
+    const minutes = paused ? 15 : liveData.timelineMinutes;
+    put("source-state", paused ? "Paused · live snapshot only" : "Live");
+    put("source-retention", "Up to " + number(minutes) + " minutes · " + number(capacity) +
+      " events across all sources." + (overwritten ? " Older events have rolled off." : ""));
+    const old = view.events;
+    if (view.loaded && old.length === events.length && events.every((e,i) => old[i].id === e.id)) return;
+    view.loaded = true;
+    if (detailEvent && !events.some(e => e.id === detailEvent.id && e.at === detailEvent.at)) clearLiveDetail();
+    // Readers and proxy completions can interleave. Break timestamp ties by recorded ID.
+    view.events = events.slice().sort((a,b) => Date.parse(b.at) - Date.parse(a.at) || b.id - a.id);
+    byID("source-filter").disabled = !events.length;
+    put("source-period", events.length ? "First seen " + stamp(view.events.at(-1).at) +
+      "  ·  Last seen " + clock(view.events[0].at) +
+      (new Date(view.events.at(-1).at).toDateString() === new Date(view.events[0].at).toDateString() ?
+        "" : " " + new Date(view.events[0].at).toLocaleDateString()) : "No retained activity for this source");
+    renderSource();
+  }
+  function chooseSourceFilter(key, value) {
+    const v = sourceView;
+    v.key = v.key === key && v.value === value ? "all" : key;
+    v.value = v.key === "all" ? undefined : value;
+    if (v.history) return changeHistoryPage(0);
+    v.limit = sourceBatch;
+    renderSource();
+  }
+  byID("source-reset").onclick = () => chooseSourceFilter("all");
+  byID("source-order").onchange = () => {
+    if (sourceView.history) return changeHistoryPage(0);
+    sourceView.limit = sourceBatch;
+    renderSourceEvents();
+  };
+  byID("source-more").onclick = () => { sourceView.limit += sourceBatch; renderSourceEvents(); };
+  const sourceRoute = e => e.target === "/" + e.route ? e.target :
+    [e.route, e.target].filter(Boolean).join(" · ") || "Unclassified path";
+  const sourceReason = e => e.signal || e.reason || e.action;
+  const sourceAreas = {all:"All events", ...liveAreas, flagged:"Flagged"};
+  function sourceMatches(e, key, value) {
+    if (key === "route") return e.kind === "web" && sourceRoute(e) === value;
+    if (key === "signal") return e.severity !== "info" && sourceReason(e) === value;
+    if (key === "flagged") return e.severity !== "info";
+    return key === "all" || key === e.kind;
+  }
+  function renderSource() {
+    const v = sourceView;
+    const routes = new Map(Object.entries(v.page?.routes || {})), signals = new Map(Object.entries(v.page?.signals || {}));
+    for (const [name,r] of routes) {
+      routes.set(name,{...r, methods:Object.keys(r.methods), statuses:Object.keys(r.statuses)});
+    }
+    let high = v.page?.high || 0;
+    for (const e of v.history ? [] : v.events) {
+      if (e.kind === "web") {
+        const name = sourceRoute(e);
+        const route = routes.get(name) || {count: 0, methods: new Set(), statuses: new Set()};
+        route.count++;
+        route.methods.add(e.method);
+        if (e.status) route.statuses.add(e.status);
+        routes.set(name, route);
+      }
+      if (e.severity === "high") high++;
+      if (e.severity !== "info") {
+        const reason = sourceReason(e);
+        const group = signals.get(reason) || {count: 0, level: e.severity};
+        group.count++;
+        if (sourceRank[e.severity] > sourceRank[group.level]) group.level = e.severity;
+        signals.set(reason, group);
+      }
+    }
+    const pick = (key, value, label, count) => {
+      const button = element("button");
+      button.setAttribute("aria-pressed", String(v.key === key && v.value === value));
+      button.onclick = () => chooseSourceFilter(key, value);
+      button.append(element("span", label), element("strong", number(count)));
+      return button;
+    };
+    const active = document.activeElement;
+    const group = active.closest("#source-totals, #source-routes, #source-reasons");
+    const focus = group && active.firstChild?.textContent;
+    byID("source-totals").replaceChildren(...Object.entries(sourceAreas).map(([key,label]) =>
+      pick(key, undefined, label, v.history ? v.page.areas[key] || 0 : v.events.filter(e => sourceMatches(e,key)).length)));
+    put("source-route-count", number(routes.size));
+    put("source-high", number(high) + " high");
+    const byCount = (a,b) => b[1].count - a[1].count || a[0].localeCompare(b[0]);
+    const routeRows = [...routes].sort(byCount).map(([name,r]) => {
+      const button = pick("route", name, name, r.count);
+      button.append(element("small", [[...r.methods].join(", "), [...r.statuses].sort().join(", ")].filter(Boolean).join(" · ")));
+      return button;
+    });
+    const reasonRows = [...signals].sort((a,b) => sourceRank[b[1].level] - sourceRank[a[1].level] || byCount(a,b))
+      .map(([key,group]) => {
+        const button = pick("signal", key, liveName(key), group.count);
+        button.className = "reason-" + group.level;
+        return button;
+      });
+    byID("source-routes").replaceChildren(...(routeRows.length ? routeRows : [element("p", "No site visits recorded.")]));
+    byID("source-reasons").replaceChildren(...(reasonRows.length ? reasonRows : [element("p", "No flagged events.")]));
+    if (focus) [...group.children].find(b => b.firstChild?.textContent === focus)?.focus({preventScroll:true});
+    renderSourceEvents();
+  }
+  const sourceRank = {info:0, low:1, medium:2, high:3};
+  function flagExplanation(e) {
+    const window = e.windowSeconds ? " in a " + number(e.windowSeconds) + "-second window" : "";
+    switch (e.signal) {
+      case "password_guessing":
+        return number(e.pageFailures) + " refusals on this page across all sources" + window + ".";
+      case "signin_denied": return e.status === 429 ? "Sign-in was rate limited. The password may never have been checked." :
+        "A sign-in request returned HTTP " + e.status + ".";
+      case "access_refused": return "The request returned HTTP " + e.status + ".";
+      case "admin_visit": return "This request targeted an administrative area.";
+      case "artex_indicator": return "The client matched an ARTEX indicator. Clients can imitate this label.";
+      case "login_after_failures": return "Login succeeded after " + number(e.attempts) + " failures from this source on this input" + window + ".";
+      case "login_burst": case "login_burst_high":
+        return number(e.attempts) + " failed logins from this source on this input" + window + ".";
+      case "login_failed": return "The authentication log reported a failed login.";
+      case "database_bulk_read": return "The result reached the review threshold of 10,000 rows or 10 MiB.";
+      case "database_export": return "An export operation was logged. Completion is unconfirmed.";
+      case "database_dump_completed": return "The audit input reported a successful dump. Check the backup schedule.";
+      case "database_export_failed": return "The audit input reported an unsuccessful export.";
+      case "database_schema": return "A schema or permissions operation was recorded.";
+      case "database_error": return "The audit input reported that the operation failed.";
+      case "dump_client": return "The application identified itself as a database dump tool.";
+      case "network_denied": return "A network rule denied this connection.";
+      case "remote_access_port": return "The destination port is commonly used for remote access.";
+      case "database_port": return "The destination port is commonly used by database services.";
+      case "http_error": return "The server returned HTTP " + e.status + ".";
+      default: return eventNotes[e.signal] || "";
+    }
+  }
+  function sourceEventRow(e) {
+    const item = element("li", undefined, "entry-" + e.severity);
+    item.dataset.eventId = e.id;
+    const time = element("time", clock(e.at));
+    time.dateTime = e.at;
+    time.title = new Date(e.at).toISOString();
+    time.append(element("small", new Date(e.at).toLocaleDateString(undefined,{day:"numeric",month:"short"})));
+    const info = element("div");
+    const line = element("div", undefined, "source-event-heading");
+    const title = e.kind === "web" ? e.method + " " + (e.target || e.route || "Unclassified path") :
+      [liveName(e.action), liveValue(e,"port"), e.target && readable(e.target)].filter(Boolean).join(" · ");
+    line.append(element("strong", title), element("span",liveSeverity[e.severity],"badge severity-" + e.severity));
+    const format = e.format || liveData.inputs.find(i => i.id === e.input)?.format;
+    const facts = [liveAreas[e.kind], e.input, format && e.input !== format && format,
+      e.kind === "web" && e.route && e.target && "Route " + e.route,
+      e.status && "HTTP " + e.status, e.kind === "web" && liveName(e.action),
+      e.reason && e.reason !== e.signal && liveName(e.reason), e.family && liveGroupName("family", e.family),
+      e.rows && number(e.rows) + " rows", e.bytes && number(e.bytes) + " bytes"];
+    info.append(line, element("small", facts.filter(Boolean).join(" · ")));
+    if (e.severity !== "info") {
+      const reason = element("p");
+      const label = liveName(sourceReason(e));
+      if (label !== title) reason.append(element("strong", label), " ");
+      reason.append(flagExplanation(e));
+      info.append(reason);
+    }
+    const inspect = element("button", "Details");
+    inspect.setAttribute("aria-haspopup", "dialog");
+    inspect.onclick = () => showLiveDetail(e);
+    item.append(time, info, inspect);
+    return item;
+  }
+  function renderSourceEvents() {
+    const v = sourceView, list = byID("source-events");
+    const matching = v.history ? v.events : v.events.filter(e => sourceMatches(e, v.key, v.value));
+    if (!v.history && byID("source-order").value === "asc") matching.reverse();
+    const shown = matching.slice(0,v.limit);
+    const filter = sourceAreas[v.key] || liveGroupName(v.key, v.value);
+    const count = v.history ? v.page.matches : matching.length;
+    const range = (v.offset ? number(v.offset+1) + "–" : "") + number(v.offset+shown.length) + " of " + number(count);
+    put("source-count",filter + " · " + range);
+    put("source-range",range);
+    byID("source-paging").hidden = !v.history || count<=sourceBatch;
+    byID("source-prev").disabled = !v.offset;
+    byID("source-next").disabled = v.offset+shown.length >= count;
+    byID("source-reset").hidden = v.key === "all";
+    byID("source-more").hidden = v.history || shown.length >= matching.length;
+    // Keep an event in place when a new record arrives while reading older ones.
+    const scroller = sourceDialog.querySelector(".source-body");
+    const existing = new Map([...list.children].map(row => [Number(row.dataset.eventId),row]));
+    const top = scroller.getBoundingClientRect().top;
+    const anchor = list.getBoundingClientRect().top < top &&
+      [...existing.values()].find(row => row.getBoundingClientRect().bottom > top);
+    const before = anchor && anchor.getBoundingClientRect().top;
+    const focus = document.activeElement;
+    list.replaceChildren(...shown.map(e => existing.get(e.id) || sourceEventRow(e)));
+    if (!shown.length) list.append(element("li", "No retained events match this selection.", "empty"));
+    if (anchor && anchor.isConnected) scroller.scrollTop += anchor.getBoundingClientRect().top - before;
+    if (list.contains(focus)) focus.focus({preventScroll:true});
+  }
+
+  function liveTrend(events) {
+    const buckets = Array.from({length: 16}, () => [0, 0, 0]);
+    let flagged = 0, urgent = 0;
+    for (const e of events) {
+      const index = 15 + Math.floor(Date.parse(e.at) / 60000) - liveMinute;
+      const level = e.severity === "high" ? 2 : e.severity === "info" ? 0 : 1;
+      buckets[Math.max(0, Math.min(15, index))][level]++;
+      if (level) flagged++;
+      if (level === 2) urgent++;
+    }
+    const peak = Math.max(1, ...buckets.map(b => b[0] + b[1] + b[2]));
+    const bars = buckets.map((b, i) => {
+      const bucket = element("div");
+      const time = new Date((liveMinute - 15 + i) * 60000).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", hourCycle:"h23"});
+      const label = time + " · " + number(b[0] + b[1] + b[2]) + " events · " + number(b[1]+b[2]) + " flagged";
+      bucket.title = label;
+      bucket.setAttribute("aria-label", label);
+      bucket.setAttribute("role", "img");
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 30 48");
+      svg.setAttribute("preserveAspectRatio", "none");
+      let y = 48;
+      b.forEach((n, level) => {
+        const rect = document.createElementNS(svg.namespaceURI, "rect");
+        const h = 48 * n / peak;
+        y -= h;
+        rect.setAttribute("y", y);
+        rect.setAttribute("width", 30);
+        rect.setAttribute("height", h);
+        rect.setAttribute("fill", ["#148976","#d69228","#b94a35"][level]);
+        svg.append(rect);
+      });
+      bucket.append(svg, element("small", i === 15 ? "Now" : time));
+      return bucket;
+    });
+    byID("live-trend").replaceChildren(...bars);
+    put("live-trend-count", number(events.length) + " retained · " + number(flagged) + " flagged · " + number(urgent) + " high");
+  }
+  function renderLive() {
+    if (!liveData) return;
+    const events = liveData.entries || [];
+    const term = liveQuery.value.trim().toLowerCase();
+    const address = liveData.showIPs ? /^(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f:.]*:[0-9a-f:.]+)$/.test(term) :
+      /^src-[0-9a-f]{12}$/.test(term);
+    byID("live-lookup").hidden = !address && !liveData.history;
+    byID("live-lookup").disabled = !address;
+    put("live-lookup",liveData.history && !paused ? "30-day IP history" : "Open timeline");
+    const chosen = [...liveFilters];
+    byID("live-filters").replaceChildren(...chosen.map(([key,value]) => {
+      if (key === "source" && value) {
+        const chip = element("div");
+        const remove = element("button", "×");
+        remove.setAttribute("aria-label", "Remove source filter");
+        remove.onclick = () => toggleGroup(key,value);
+        chip.append(sourceLink(value),remove);
+        return chip;
+      }
+      const button = element("button",liveDimensions[key] + " · " + liveGroupName(key,value) + " ×");
+      button.title = "Remove filter";
+      button.onclick = () => toggleGroup(key,value);
+      return button;
+    }));
+    const matches = events.filter(e => chosen.every(([key, value]) => liveValue(e,key) === value) &&
+      (!term || [e.source, e.route, e.target, e.method, e.family, e.status, e.action, e.signal, e.reason, e.input,
+        e.port, e.protocol, e.severity, e.signal && liveName(e.signal), liveName(e.action)].join(" ").toLowerCase().includes(term)));
+    for (const button of document.querySelectorAll("[data-live-view]")) {
+      const view = button.dataset.liveView;
+      button.setAttribute("aria-pressed", String(liveView === view));
+      button.querySelector("span").textContent = number(matches.filter(e => view === "all" || e.kind === view).length);
+    }
+    const scope = matches.filter(e => liveView === "all" || liveView === e.kind);
+    for (const button of document.querySelectorAll("[data-live-focus]")) {
+      const filter = button.dataset.liveFocus;
+      button.setAttribute("aria-pressed", String(liveFocus === filter));
+      button.querySelector("span").textContent = number(scope.filter(liveMatches[filter]).length);
+    }
+    const filtered = scope.filter(liveMatches[liveFocus]);
+    liveSummary(filtered);
+    liveTrend(filtered);
+    liveBreakdown(filtered);
+    const size = 12;
+    livePage = Math.min(livePage, Math.max(0, Math.ceil(filtered.length / size) - 1));
+    const start = size * livePage;
+    const labels = ["Time", "Source", "Area", "Activity", "Outcome", "Review"];
+    const body = table("live-events", labels);
+    for (const e of filtered.slice(start, start + size)) {
+      const cell = (main, extra) => {
+        const el = element("div", main);
+        if (extra) el.append(element("small", extra));
+        return el;
+      };
+      const source = e.source ? sourceLink(e.source) : element("small", "Unavailable");
+      const section = liveAreas[e.kind];
+      const activity = e.kind === "web" ? [e.method, e.target || e.route || "Other path"].join(" ") : liveName(e.action);
+      const detail = [e.route && e.target ? e.route : "", e.kind !== "web" && e.target ? readable(e.target) : "",
+        e.port ? e.protocol.toUpperCase() + " · " + e.port : "",
+        e.attempts ? number(e.attempts) + (e.attempts === 1 ? " failure" : " failures") : "",
+        e.family === "artex" ? "ARTEX" : "", e.login ? "Sign-in" : "", e.monitor ? "Monitor only" : ""].filter(Boolean).join(" · ");
+      const outcome = e.status ? e.status + " · " + readable(e.action) : e.reason || "Recorded";
+      const volume = [e.rows && number(e.rows) + " rows", e.bytes && number(e.bytes) + " B"].filter(Boolean).join(" · ");
+      const reason = e.kind === "web" && e.reason && e.reason !== e.signal ? liveName(e.reason) : volume;
+      const label = e.signal ? e.severity + " · " + liveName(e.signal) : "Routine";
+      const review = element("div", undefined, "live-review");
+      const inspect = element("button", "Details");
+      inspect.setAttribute("aria-haspopup","dialog");
+      inspect.onclick = () => showLiveDetail(e);
+      review.append(element("span", label, "badge severity-" + e.severity), inspect);
+      const tr = row(body, [clock(e.at), source, cell(section, e.input), cell(activity, detail),
+        cell(outcome, reason), review]);
+      tr.className = "live-" + e.severity;
+      labels.forEach((label, i) => { tr.cells[i].dataset.label = label; });
+    }
+    if (!filtered.length) {
+      byID("live-events").replaceChildren(empty(events.length ? "No activity matches these filters." : "Waiting for new requests or audit events."));
+    }
+    put("live-range", filtered.length ? number(start+1) + "–" + number(Math.min(start+size, filtered.length)) +
+      " of " + number(filtered.length) + " matches" : "No matches");
+    byID("live-prev").disabled = !start;
+    byID("live-next").disabled = start + size >= filtered.length;
+  }
+  // The 30-day directory is independent of the live ring. Fetch compact
+  // summaries only when this panel is on screen or the operator requests it.
+  const ipPanel = byID("ip-history"), ipSearch = byID("ip-search"), ipOrder = byID("ip-order");
+  const ipFilters = document.querySelectorAll("[data-ip-filter]");
+  let ipPage, ipPending, ipDebounce, ipVisible = false, ipChecked = 0, ipFilter = "all";
+  function stopDirectory() {
+    clearTimeout(ipDebounce);
+    ipDebounce = undefined;
+    ipPending?.abort();
+    ipPending = undefined;
+  }
+  function resetDirectory() {
+    stopDirectory();
+    ipPage = undefined;
+    ipChecked = 0;
+    ipFilter = "all";
+    ipSearch.value = "";
+    ipOrder.value = "flagged";
+    byID("ip-content").hidden = true;
+    for (const id of ["ip-status","ip-rows","ip-range","ip-return-leaders","ip-flag-leaders"]) put(id,"");
+    for (const button of ipFilters) button.querySelector("strong").textContent = "";
+  }
+  function ipControls() {
+    byID("ip-refresh").disabled = paused || Boolean(ipPending);
+    const busy = paused || Boolean(ipPending || ipDebounce);
+    byID("ip-prev").disabled = busy || !ipPage?.offset;
+    byID("ip-next").disabled = busy || !ipPage || ipPage.offset + ipPage.entries.length >= ipPage.matches;
+    for (const c of ipPanel.querySelectorAll("button:not(#ip-prev,#ip-next,#ip-refresh),input,select")) c.disabled = paused;
+    if (paused) put("ip-status","Paused · resume updates to browse");
+  }
+  function renderLeaders(id, items, returns) {
+    const list = byID(id);
+    const metric = returns ? "returns" : "flagged";
+    const plural = (n,label) => number(n) + " " + label + (n === 1 ? "" : "s");
+    list.replaceChildren(...items.map((ip,i) => {
+      const li = element("li");
+      const identity = element("div");
+      const hint = returns ? plural(ip.days,"active day") + " · " + plural(ip.events,"event") :
+        number(ip.high) + " high · " + liveName(ip.topSignal);
+      identity.append(sourceLink(ip.source),element("small",hint));
+      const value = element("strong",returns ? plural(ip.returns,"return") : number(ip.flagged) + " flagged");
+      const bar = element("progress");
+      bar.setAttribute("aria-hidden","true");
+      bar.max = items[0][metric];
+      bar.value = ip[metric];
+      value.append(bar);
+      li.append(element("span",String(i+1)),identity,value);
+      return li;
+    }));
+    if (!items.length) list.append(element("li",returns ? "No return visits recorded." : "No flagged IPs recorded.","empty"));
+  }
+  const ipDate = new Intl.DateTimeFormat(undefined,{month:"short",day:"numeric"});
+  function renderDirectory(page) {
+    const newSnapshot = page.snapshot !== ipPage?.snapshot;
+    ipPage = page;
+    byID("ip-content").hidden = false;
+    if (newSnapshot) {
+      ipChecked = Date.now();
+      renderLeaders("ip-return-leaders",page.mostReturns,true);
+      renderLeaders("ip-flag-leaders",page.mostFlagged,false);
+    }
+    for (const button of ipFilters) {
+      const key = button.dataset.ipFilter;
+      button.setAttribute("aria-pressed",String(key === ipFilter));
+      button.querySelector("strong").textContent = number(page.totals[key]);
+    }
+    const end = page.offset + page.entries.length;
+    put("ip-status", "As of " + clock(page.snapshot) + (page.offset ? " · Page held" : ""));
+    put("ip-range",page.matches ? number(page.offset+1) + "–" + number(end) + " of " + number(page.matches) +
+      (page.matches === 1 ? " IP" : " IPs") : "0 matching IPs");
+    byID("ip-prev").hidden = byID("ip-next").hidden = page.matches === page.entries.length;
+    if (!page.entries.length) {
+      byID("ip-rows").replaceChildren(empty(page.totals.all ? "No saved IPs match these filters." :
+        "No saved addresses in the last 30 days. New events with a source IP will appear here."));
+      return;
+    }
+    const labels = ["IP address","Returns","Active days","Events","Flagged","High","Most common flag","Last seen"];
+    const body = table("ip-rows",labels);
+    for (const ip of page.entries) {
+      const last = element("div",ipDate.format(new Date(ip.last)));
+      last.append(element("small",clock(ip.last)));
+      const reason = element("div",ip.topSignal ? liveName(ip.topSignal) + " × " + number(ip.signalCount) : "—");
+      const tr = row(body,[sourceLink(ip.source),number(ip.returns),number(ip.days),number(ip.events),
+        number(ip.flagged),ip.high ? element("strong",number(ip.high)) : "0",reason,last]);
+      Array.from(tr.cells).forEach((cell,i) => cell.dataset.label = labels[i]);
+    }
+  }
+  async function loadDirectory(offset = 0, fresh = false, scroll = false) {
+    if (paused || !csrfToken || !liveData?.history) return;
+    stopDirectory();
+    const controller = ipPending = new AbortController();
+    const timeout = setTimeout(() => controller.abort(),125000);
+    const query = {viewId:liveData.viewId,filter:ipFilter,order:ipOrder.value,search:ipSearch.value.trim(),
+      offset,snapshot:fresh ? undefined : ipPage?.snapshot};
+    const status = byID("ip-status");
+    status.classList.remove("warning");
+    status.textContent = "Reading local history…";
+    ipControls();
+    let restarted = false;
+    try {
+      while (ipPending === controller) {
+        const response = await fetch("/api/traffic/sources",{...requestOptions,method:"POST",
+          headers:{"X-Aegis-CSRF-Token":csrfToken,"Content-Type":"application/json"},
+          signal:controller.signal,body:JSON.stringify(query)});
+        if (ipPending !== controller) return;
+        if (response.status === 401 || response.status === 403) return signout("Your session expired. Sign in again.");
+        if (response.status === 409 && query.snapshot && !restarted) {
+          query.snapshot = undefined;
+          query.offset = 0;
+          restarted = true;
+          continue;
+        }
+        if (!response.ok) throw new Error();
+        const result = await response.json();
+        if (ipPending !== controller) return;
+        if (response.status === 202) {
+          query.snapshot = result.snapshot;
+          continue;
+        }
+        renderDirectory(result);
+        if (restarted) status.textContent += " · List refreshed from the first page";
+        if (scroll) byID("ip-directory").scrollIntoView({block:"start"});
+        break;
+      }
+    } catch {
+      if (ipPending !== controller) return;
+      ipChecked = Date.now();
+      status.classList.add("warning");
+      status.textContent = "History unavailable. Try refreshing.";
+      byID("ip-content").hidden = true;
+      ipPage = undefined;
+    } finally {
+      clearTimeout(timeout);
+      if (ipPending === controller) {
+        ipPending = undefined;
+        ipControls();
+      }
+    }
+  }
+  function checkDirectory() {
+    if (ipVisible && !document.hidden && !ipPending && !ipDebounce && !sourceView && !ipPage?.offset &&
+        document.activeElement !== ipSearch && !document.activeElement.matches("#ip-history .source-link:focus-visible") &&
+        Date.now() - ipChecked >= 60000) loadDirectory(0,true);
+  }
+  new IntersectionObserver(([entry]) => {
+    ipVisible = entry.isIntersecting;
+    checkDirectory();
+  }).observe(ipPanel);
+  byID("ip-refresh").onclick = () => loadDirectory(0,true);
+  byID("ip-prev").onclick = () => loadDirectory(Math.max(0,ipPage.offset-ipPage.pageSize),false,true);
+  byID("ip-next").onclick = () => loadDirectory(ipPage.offset+ipPage.entries.length,false,true);
+  ipOrder.onchange = () => loadDirectory();
+  ipSearch.oninput = () => {
+    stopDirectory();
+    ipDebounce = setTimeout(() => loadDirectory(),180);
+    ipControls();
+  };
+  for (const button of ipFilters) button.onclick = () => {
+    ipFilter = button.dataset.ipFilter;
+    if (ipFilter !== "all") ipOrder.value = ipFilter === "returning" ? "returns" : ipFilter;
+    loadDirectory();
+  };
+  for (const button of document.querySelectorAll("[data-ip-ranking]")) {
+    button.setAttribute("aria-label",button.dataset.ipRanking === "returning" ? "View all returning IPs" : "View all flagged IPs");
+    button.onclick = () => {
+      ipFilter = button.dataset.ipRanking;
+      ipOrder.value = ipFilter === "returning" ? "returns" : "flagged";
+      ipSearch.value = "";
+      loadDirectory(0,false,true);
+    };
+  }
+
+  byID("input-details").open = !matchMedia("(max-width: 700px)").matches;
+  function liveActivity(data, now) {
+    const tick = Math.floor(Date.parse(now) / 60000);
+    byID("live-nav").hidden = byID("live-activity").hidden = !data;
+    byID("ip-nav").hidden = ipPanel.hidden = !data?.history;
+    if (!data || liveData?.viewId !== data.viewId || (!data.history && liveData?.history)) resetDirectory();
+    if (data?.history) {
+      byID("ip-warning").hidden = !data.history.fault && !data.history.missed;
+      if (liveData?.viewId === data.viewId) checkDirectory();
+    }
+    if (!data) {
+      clearLiveDetail();
+      closeSource();
+      byID("live-lookup").hidden = true;
+      byID("history-strip").hidden = true;
+      put("input-summary","Log inputs");
+      put("history-status","");
+      liveData = undefined;
+      filterLive("all","all");
+      for (const id of ["live-trend","live-trend-count","live-events","live-totals","live-groups","live-group-range","live-filters","live-range","live-inputs","live-retention","live-privacy"]) put(id, "");
+      for (const el of document.querySelectorAll("#live-activity button span")) el.textContent = "";
+      return;
+    }
+    if (liveData && (liveData.viewId !== data.viewId || liveData.showIPs !== data.showIPs || data.total < liveData.total)) {
+      closeSource();
+      clearLiveDetail();
+      liveQuery.value = "";
+      liveFilters.clear();
+      liveGroupPage = livePage = 0;
+      liveData = undefined;
+    }
+    byID("history-strip").hidden = !data.history;
+    if (data.history) {
+      const {missed,fault,stored} = data.history;
+      byID("history-status").classList.toggle("warning", Boolean(missed || fault));
+      put("history-status", "Local IP history · " + number(stored) + " saved since startup. " +
+        (missed || fault ? "History may be incomplete. " + number(missed) + " missed writes. Check disk space and permissions." :
+         "Search a full IP below or browse all saved IPs."));
+    }
+    if (sourceView) refreshSource(data);
+    if (liveData && tick === liveMinute && liveData.total === data.total &&
+        JSON.stringify(liveData.inputs) === JSON.stringify(data.inputs) &&
+        liveData.entries.length === data.entries.length && liveData.entries[0]?.at === data.entries[0]?.at) return;
+    if (detailEvent && !sourceView && !data.entries.some(e => e.id === detailEvent.id && e.at === detailEvent.at &&
+        e.source === detailEvent.source)) clearLiveDetail();
+    liveMinute = tick;
+    liveData = data;
+    const inputs = data.inputs || [];
+    const following = inputs.filter(i => i.state === "following").length;
+    put("input-summary", inputs.length ? "Log inputs · " + number(following) + " of " + number(inputs.length) + " following" : "Log inputs · None configured");
+    byID("input-summary").classList.toggle("warning",following < inputs.length);
+    const states = inputs.map(i => {
+      const status = element("span", undefined, "input-state " + i.state);
+      status.append(element("strong", i.id), document.createTextNode(" · " + i.format + " · " + readable(i.state)));
+      status.append(element("small", number(i.events) + " parsed · " + number(i.ignored) + " ignored" +
+        (i.lastEvent ? " · " + clock(i.lastEvent) : "")));
+      return status;
+    });
+    if (!inputs.some(i => ["ssh","windows"].includes(i.format))) states.push(element("span", "Server logins · no input", "input-state"));
+    if (!inputs.some(i => ["postgresql","mysql","database"].includes(i.format))) states.push(element("span", "Database · no input", "input-state"));
+    byID("live-inputs").replaceChildren(...states);
+    put("live-retention", "Latest " + number(data.capacity) + " events · 15 minutes · " + number(data.total) + " seen");
+    put("live-privacy", data.showIPs ? "IP addresses visible in this private view" : "Source IDs are temporary. Set dashboard.traffic.showIPs to true to see IPs.");
+    renderLive();
+  }
+  for (const btn of document.querySelectorAll("[data-live-view]")) btn.onclick = () => {
+    liveView = btn.dataset.liveView;
+    liveFocus = "all";
+    groupChoice.value = liveView === "all" ? "source" : liveView === "web" ? "route" : "action";
+    resetLivePages();
+  };
+  for (const btn of document.querySelectorAll("[data-live-focus]")) btn.onclick = () => {
+    liveFocus = liveFocus === btn.dataset.liveFocus ? "all" : btn.dataset.liveFocus;
+    resetLivePages();
+  };
+  liveQuery.oninput = resetLivePages;
+  groupChoice.onchange = () => {liveGroupPage = 0; renderLive();};
+  byID("live-group-prev").onclick = () => {liveGroupPage--; renderLive();};
+  byID("live-group-next").onclick = () => {liveGroupPage++; renderLive();};
+  byID("live-clear").onclick = () => filterLive("all","all");
+  byID("live-prev").onclick = () => {livePage--; renderLive();};
+  byID("live-next").onclick = () => {livePage++; renderLive();};
+
   function render(data) {
+    liveActivity(data.traffic, data.now);
     const m = data.metrics;
     put("version", "Aegis " + data.version);
     put("since", "Since " + stamp(data.startedAt));
-    badge("mode", modeName(data.mode), data.mode === "enforce" ? "good" : "warn");
+    trafficOverview(data);
     put("requests", number(m.requests));
     put("forwarded", number(m.forwarded));
     put("rejected", number(total(m.rejected)));
@@ -1536,9 +2598,9 @@
     local(m);
     reviews(data.ai, data.protectionHealth, data.sandbox?.active);
     providerStatus(data.providerSettings, data.ai);
-    intelligence(data.intelligence);
+    intelligence(data.intelligence, data.now);
     repository(data.repository);
-    securityAssessment(data.defense);
+    securityAssessment(data.defense, data.mode === "logs-only");
     protection(data.protection, data.intelligence);
     renderDecoys(data);
     renderSandbox(data.sandbox);
@@ -1607,6 +2669,7 @@
     providerSettings = null;
     clearDecoys();
     clearSandbox();
+    liveActivity();
     providerNotice("");
     put("provider-summary", "");
     put("provider-cost", "");
@@ -1636,6 +2699,8 @@
       "version", "since", "connection", "updated", "mode", "requests", "forwarded", "rejected", "failures",
       "health", "health-note", "used", "action", "limit", "queue", "active-pacing", "active", "range",
       "site-origin", "posture-label", "warnings-count", "active-restrictions", "request-rate", "block-rate",
+      "passive-sources", "passive-flagged", "passive-high", "passive-web", "passive-server", "passive-database",
+      "feed-status", "feed-note", "feed-list", "passive-note", "posture-note",
       "warnings-list", "log-count", "log-summary", "log-entries", "log-range"]) {
       byID(id).replaceChildren();
     }
@@ -2006,6 +3071,7 @@
         document.title = "Aegis · Security operations";
         activeSection();
         byID("overview").focus({preventScroll: true});
+        if (location.hash === "#ip-history" && !ipPanel.hidden) ipPanel.scrollIntoView();
       }
       connection("Live");
     } catch {
@@ -2017,6 +3083,7 @@
         challengeButton.disabled = true;
         reviewControls(false);
         connection("Stale · retrying");
+        if (sourceView) put("source-state","Stale · retrying");
       }
     } finally {
       clearTimeout(timeout);
@@ -2077,11 +3144,19 @@
   byID("pause").onclick = () => {
     paused = !paused;
     stop();
+    if (paused) stopDirectory();
+    ipControls();
+    if (!paused && liveData?.history) {
+      put("ip-status",ipPage ? "As of " + clock(ipPage.snapshot) : "");
+      ipChecked = 0;
+      if (ipVisible) loadDirectory(0,true);
+    }
     challengeButton.disabled = true;
     reviewControls(false);
     if (paused && !retryAt) put("repo-notice", "");
     repoButton();
     put("pause", paused ? "Resume updates" : "Pause updates");
+    if (liveData?.history) put("live-lookup", paused ? "Open timeline" : "30-day IP history");
     byID("pause").setAttribute("aria-pressed", String(paused));
     connection(paused ? "Paused" : "Updating");
     if (!paused) refresh();

@@ -56,7 +56,10 @@ func (g *guard) clientIndicator(h http.Header) (string, bool) {
 }
 
 func (g *guard) classifyClient(h http.Header) (string, bool, string) {
-	p := g.config.ClientIndicators
+	return classifyIndicators(g.config.ClientIndicators, g.config.Mode == "enforce", h, g.signal)
+}
+
+func classifyIndicators(p ClientIndicatorPolicy, enforce bool, h http.Header, report func(string)) (string, bool, string) {
 	var assessment, enrich, norma, framework bool
 	for _, value := range h.Values("User-Agent") {
 		ua := strings.Trim(value, " \t")
@@ -81,8 +84,8 @@ func (g *guard) classifyClient(h http.Header) (string, bool, string) {
 		if !found || action == "off" {
 			return
 		}
-		g.signal(signal)
-		if action == "block" && g.config.Mode == "enforce" {
+		report(signal)
+		if action == "block" && enforce {
 			decision = "block"
 		} else if decision == "" {
 			decision = "observe"

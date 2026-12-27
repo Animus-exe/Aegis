@@ -10,7 +10,7 @@ const protectionEventCapacity = 256
 
 // Protection events retain only fixed internal reason codes and configured
 // route IDs. They are not access logs: no request, client or provider contents
-// enter this journal. It exists only when the local dashboard is enabled.
+// enter this journal. Only the dashboard and status notifications need it.
 type protectionEvent struct {
 	ID       uint64    `json:"id"`
 	At       time.Time `json:"at"`
@@ -39,6 +39,12 @@ type protectionJournal struct {
 // visitor is malicious. Unknown codes never become journal content.
 func protectionSeverity(code, action string) string {
 	if action == "signal" {
+		if isAuditSignal(code) {
+			if code == "login_burst" || code == "database_export_failed" {
+				return "medium"
+			}
+			return "high"
+		}
 		if isCanaryHit(code) || code == "artex_canary_match" {
 			return "high"
 		}
@@ -47,7 +53,7 @@ func protectionSeverity(code, action string) string {
 			return "info"
 		case "decoy_probe_limit", "decoy_probe_table_full", "decoy_probe_blocked", "agent_session_limited", "agent_table_full", "artex_framework", "artex_header":
 			return "medium"
-		case "reconnaissance_like", "access_probing", "mixed_violations", "artex_enrich", "artex_assessment", "sustained_pressure",
+		case "password_guessing", "reconnaissance_like", "access_probing", "route_activity", "route_activity_table_full", "mixed_violations", "artex_enrich", "artex_assessment", "sustained_pressure",
 			"probing_table_full", "access_probing_table_full", "scraping_table_full", "violation_table_full",
 			"scraping_like", "scraping_sustained", "scraping_blocked", "scraping_paced",
 			"ai_table_full", "ai_queue_full", "ai_boundary_full", "ai_history_full",
@@ -75,6 +81,7 @@ func protectionSeverity(code, action string) string {
 		"client_rate", "site_rate", "capacity", "route_capacity", "route_group_capacity", "route_client_rate",
 		"route_sustained_rate", "route_aggregate_rate", "route_group_client_rate",
 		"route_group_aggregate_rate", "route_group_cooldown", "probing_cooldown", "access_cooldown",
+		"route_activity_pacing", "route_activity_cooldown",
 		"scraping_cooldown", "scraping_pacing", "ai_cooldown", "ai_pacing":
 		if action == "observed" {
 			return "low"

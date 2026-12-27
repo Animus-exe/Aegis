@@ -163,7 +163,7 @@ func (d *accessTracker) success(a accessAttempt, p *AccessProbePolicy, now time.
 	d.clean.set(a.session, cleanSession{a.address, now.Add(time.Duration(p.WindowSeconds) * time.Second)})
 }
 
-func (g *guard) admitAccess(w http.ResponseWriter, route *Route, client, visitor string, trial *sandboxTrial) (accessAttempt, bool) {
+func (g *requestGuard) admitAccess(w http.ResponseWriter, route *Route, client, visitor string, trial *sandboxTrial) (accessAttempt, bool) {
 	if route == nil || route.AccessProbing == nil {
 		return accessAttempt{}, true
 	}

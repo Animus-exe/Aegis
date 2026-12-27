@@ -2,7 +2,10 @@ package aegis
 
 import (
 	"encoding/json"
+	"io"
+	"mime"
 	"net/http"
+	"regexp"
 	"slices"
 	"strconv"
 	"sync"
@@ -54,12 +57,18 @@ func (d *dashboard) status(w http.ResponseWriter) {
 	repo, events, ai := d.repository.snapshot(), d.g.events.snapshot(), d.g.ai.status(now)
 	defense := assessDefense(now, repo, events, ai)
 	sandbox := d.g.sandbox.report(now)
-	mode := d.g.config.Mode
+	mode := d.g.currentMode(now)
 	if sandbox != nil && sandbox.Active {
 		mode = "sandbox"
 	}
+	traffic := d.g.traffic.snapshot(now)
+	if traffic != nil {
+		traffic.History = d.g.ipHistory.status()
+		defense.includeMonitored(now, traffic, mode == "logs-only" || mode == "monitor")
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(struct {
+		Traffic          *trafficStatus        `json:"traffic,omitempty"`
 		Intelligence     *intelligenceStatus   `json:"intelligence,omitempty"`
 		Version          string                `json:"version"`
 		Mode             string                `json:"mode"`
@@ -70,6 +79,7 @@ func (d *dashboard) status(w http.ResponseWriter) {
 		AI               aiStatus              `json:"ai"`
 		ProviderSettings providerSettings      `json:"providerSettings"`
 		ProtectionHealth *protectionHealth     `json:"protectionHealth,omitempty"`
+		Notifications    *notificationStatus   `json:"notifications,omitempty"`
 		Repository       *repositoryStatus     `json:"repository,omitempty"`
 		ProtectionEvents protectionEventStatus `json:"protectionEvents"`
 		Site             dashboardSite         `json:"site"`
@@ -77,7 +87,115 @@ func (d *dashboard) status(w http.ResponseWriter) {
 		Decoys           decoyStatus           `json:"decoys"`
 		Sandbox          *sandboxReport        `json:"sandbox,omitempty"`
 		Defense          defenseStatus         `json:"defense"`
-	}{d.g.intelligence.status(now), version, mode, d.started, now, d.g.snapshot(), history, ai, d.providerSettings(ai), d.g.protectionHealth(now), repo, events, d.site(), d.g.protection(), d.g.decoyStatus(now), sandbox, defense})
+	}{traffic, d.g.intelligence.status(now), version, mode, d.started, now, d.g.snapshot(), history, ai, d.providerSettings(ai), d.g.protectionHealth(now), d.g.notifier.status(), repo, events, d.site(), d.g.protection(), d.g.decoyStatus(now), sandbox, defense})
+}
+
+const timelinePath = "/api/traffic/source"
+const directoryPath = "/api/traffic/sources"
+
+var temporarySource = regexp.MustCompile(`^src-[0-9a-f]{12}$`)
+
+// Use the authenticated POST boundary to keep identifiers out of URLs.
+// An opaque source is only ever compared with other displayed labels.
+func (d *dashboard) trafficQuery(w http.ResponseWriter, r *http.Request) {
+	l := d.g.traffic
+	if l == nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || media != "application/json" || len(r.Header.Values("Content-Type")) != 1 || len(r.Header.Values("Content-Encoding")) != 0 {
+		w.WriteHeader(http.StatusUnsupportedMediaType)
+		return
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 512))
+	if err != nil || !json.Valid(body) {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if r.URL.Path == directoryPath {
+		d.sourceDirectory(w, r, body)
+		return
+	}
+	var query timelineQuery
+	if _, err := decodeObject(body, &query); err != nil || query.Source == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if query.ViewID != l.viewID {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	if l.showIPs {
+		query.Source = normalizeAddress(query.Source)
+	} else if !temporarySource.MatchString(query.Source) {
+		query.Source = ""
+	}
+	if query.Source == "" {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if query.History {
+		if !l.showIPs || d.g.ipHistory == nil || !query.valid() {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		page, err := d.g.ipHistory.page(r.Context(), d.g.now(), query)
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(page)
+		return
+	}
+	l.mu.Lock()
+	entries := l.recentLocked(d.g.now(), len(l.entries), l.retention, query.Source)
+	full := l.total > uint64(len(l.entries))
+	l.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Source      string         `json:"source"`
+		Entries     []trafficEvent `json:"entries"`
+		Overwritten bool           `json:"overwritten"`
+	}{query.Source, entries, full})
+}
+
+func (d *dashboard) sourceDirectory(w http.ResponseWriter, r *http.Request, body []byte) {
+	if !d.g.traffic.showIPs || d.g.ipHistory == nil {
+		w.WriteHeader(http.StatusNotFound)
+		return
+	}
+	var q directoryQuery
+	if _, err := decodeObject(body, &q); err != nil || !q.valid() {
+		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if q.ViewID != d.g.traffic.viewID {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	s := d.g.ipHistory.directorySnapshot(d.g.now(), q.Snapshot)
+	if s == nil {
+		w.WriteHeader(http.StatusConflict)
+		return
+	}
+	select {
+	case <-r.Context().Done():
+		return
+	case <-time.After(750 * time.Millisecond):
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusAccepted)
+		_ = json.NewEncoder(w).Encode(map[string]string{"snapshot": s.summary.Snapshot})
+	case <-s.ready:
+		if s.err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		page := s.page(q)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(page)
+	}
 }
 
 // Only this dedicated loopback listener serves the embedded console.
@@ -105,7 +223,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	const disablePath = "/api/challenges/disable"
 	switchRequest := r.URL.Path == enablePath || r.URL.Path == disablePath
 	method := http.MethodGet
-	if switchRequest || r.URL.Path == sandboxPath || r.URL.Path == decoyPath || r.URL.Path == decoySuggestPath || r.URL.Path == providerPath || r.URL.Path == feedbackPath || r.URL.Path == checkPath || r.URL.Path == "/api/login" || r.URL.Path == "/api/logout" {
+	if switchRequest || r.URL.Path == timelinePath || r.URL.Path == directoryPath || r.URL.Path == sandboxPath || r.URL.Path == decoyPath || r.URL.Path == decoySuggestPath || r.URL.Path == providerPath || r.URL.Path == feedbackPath || r.URL.Path == checkPath || r.URL.Path == "/api/login" || r.URL.Path == "/api/logout" {
 		method = http.MethodPost
 	}
 	if r.Method != method {
@@ -139,7 +257,7 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.session(w, r)
 	case "/api/logout":
 		d.logout(w, r)
-	case "/api/status", sandboxPath, decoyPath, decoySuggestPath, providerPath, feedbackPath, checkPath, enablePath, disablePath:
+	case "/api/status", timelinePath, directoryPath, sandboxPath, decoyPath, decoySuggestPath, providerPath, feedbackPath, checkPath, enablePath, disablePath:
 		if code := d.authorize(r, method == http.MethodPost); code != 0 {
 			if code == http.StatusUnauthorized {
 				h.Set("WWW-Authenticate", `Bearer realm="Aegis dashboard"`)
@@ -148,6 +266,10 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if method == http.MethodPost {
+			if r.URL.Path == timelinePath || r.URL.Path == directoryPath {
+				d.trafficQuery(w, r)
+				return
+			}
 			if r.URL.Path == sandboxPath {
 				d.changeSandbox(w, r)
 				return

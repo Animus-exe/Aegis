@@ -16,6 +16,7 @@ import (
 // wins. It enters the timeline only after all mandatory checks have passed.
 type sandboxTrial struct {
 	timeline *sandboxTimeline
+	revision uint64
 	at       time.Time
 	reason   string
 }
@@ -131,17 +132,22 @@ func (s *sandboxTimeline) active(now time.Time) bool {
 }
 
 func (s *sandboxTimeline) begin(now time.Time) *sandboxTrial {
-	if !s.active(now) {
+	if s == nil {
 		return nil
 	}
-	return &sandboxTrial{timeline: s, at: now.UTC()}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.activeLocked(now) {
+		return nil
+	}
+	return &sandboxTrial{timeline: s, revision: s.revision, at: now.UTC()}
 }
 
 func sandboxSlot(hour time.Time) int {
 	return int((hour.Unix()/3600%sandboxHours + sandboxHours) % sandboxHours)
 }
 
-func (t *sandboxTrial) forwarded(g *guard, route *Route, method, family string) {
+func (t *sandboxTrial) forwarded(g *guard, route *Route, method, family string, source ...uint64) {
 	if t == nil {
 		return
 	}
@@ -149,7 +155,14 @@ func (t *sandboxTrial) forwarded(g *guard, route *Route, method, family string) 
 	if t.reason != "" {
 		// Preserve existing observed counters, without counting hypothetical
 		// refusals as real rejections.
-		g.record(t.reason, false, route)
+		var id uint64
+		if len(source) > 0 {
+			id = source[0]
+		}
+		g.recordSource(t.reason, false, route, id)
+	}
+	if s == nil {
+		return
 	}
 	id := "(site)"
 	if route != nil {
@@ -258,6 +271,7 @@ func validSandboxCounts(counts map[string]int64, total int64, rules bool) bool {
 		if rules {
 			switch name {
 			case "client_policy", "agent_cooldown", "probing_cooldown", "access_cooldown", "route_group_cooldown",
+				"route_activity_pacing", "route_activity_cooldown",
 				"client_rate", "site_rate", "route_client_rate", "route_sustained_rate", "route_aggregate_rate",
 				"route_group_client_rate", "route_group_aggregate_rate", "scraping_cooldown", "scraping_pacing",
 				"scraping_pause", "scraping_challenge", "ai_cooldown", "ai_pacing":

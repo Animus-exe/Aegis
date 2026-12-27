@@ -13,7 +13,7 @@ func (p *ScrapePolicy) hasChallenge() bool {
 }
 
 func (c *Config) challengeAvailable() bool {
-	if c.ProtectionLevel != "strong" {
+	if c.Mode == "monitor" || c.ProtectionLevel != "strong" {
 		return false
 	}
 	for _, r := range c.Routes {

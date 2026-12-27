@@ -479,7 +479,7 @@ func collectionPattern(reads []pageRead, threshold int, window time.Duration) bo
 
 // Only opted-in public GET routes reach this check. Shadow either policy
 // independently so a site can measure impact with its other protections on.
-func (g *guard) admitRead(w http.ResponseWriter, r *http.Request, route *Route, client, path string, trial *sandboxTrial) (readAttempt, bool) {
+func (g *requestGuard) admitRead(w http.ResponseWriter, r *http.Request, route *Route, client, path string, trial *sandboxTrial) (readAttempt, bool) {
 	if route == nil || route.Scraping == nil || r.Method != http.MethodGet {
 		return readAttempt{}, true
 	}
@@ -501,7 +501,7 @@ func (g *guard) admitRead(w http.ResponseWriter, r *http.Request, route *Route, 
 	return a, true
 }
 
-func (g *guard) recordRead(a readAttempt, route *Route, path, target string, res *http.Response) (string, readingProfile) {
+func (g *requestGuard) recordRead(a readAttempt, route *Route, path, target string, res *http.Response) (string, readingProfile) {
 	var profile readingProfile
 	if a.key == "" || !htmlPage(res) {
 		return "", profile

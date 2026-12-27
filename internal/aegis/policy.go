@@ -23,6 +23,7 @@ import (
 )
 
 type Config struct {
+	Notifications       *NotificationConfig   `json:"notifications,omitempty"`
 	Intelligence        *IntelligenceConfig   `json:"intelligence,omitempty"`
 	ProtectionLevel     string                `json:"protectionLevel,omitempty"`
 	AnonymousChallenges bool                  `json:"anonymousChallenges,omitempty"`
@@ -49,8 +50,9 @@ type Config struct {
 	StrictPublicRoutes  bool                  `json:"strictPublicRoutes,omitempty"`
 	NoStoreAppSessions  bool                  `json:"noStoreAppSessions,omitempty"`
 
-	denied []string
-	grants map[*Route][]*Credential
+	logsOnly bool
+	denied   []string
+	grants   map[*Route][]*Credential
 }
 
 type ClientIndicatorPolicy struct {
@@ -116,6 +118,7 @@ type Rate struct {
 }
 
 type Route struct {
+	MonitorOnly               bool               `json:"monitorOnly,omitempty"`
 	Contract                  *RequestContract   `json:"contract,omitempty"`
 	BudgetGroup               string             `json:"budgetGroup,omitempty"`
 	ID                        string             `json:"id"`
@@ -127,6 +130,7 @@ type Route struct {
 	ProbeScope                string             `json:"probeScope,omitempty"`
 	ProbeSessionDistinctPaths int                `json:"probeSessionDistinctPaths,omitempty"`
 	AccessProbing             *AccessProbePolicy `json:"accessProbing,omitempty"`
+	RouteActivity             string             `json:"routeActivity,omitempty"`
 	Scraping                  *ScrapePolicy      `json:"scraping,omitempty"`
 	Methods                   []string           `json:"methods"`
 	CredentialIDs             []string           `json:"credentialIds,omitempty"`
@@ -136,7 +140,8 @@ type Route struct {
 	Cost                      int                `json:"cost,omitempty"`
 	MaxConcurrent             int                `json:"maxConcurrent,omitempty"`
 
-	key string
+	key      string
+	activity *activityPolicy
 }
 
 type Credential struct {
@@ -190,6 +195,10 @@ func decodeObject(data []byte, dst any) (map[string]bool, error) {
 }
 
 func parseConfig(data []byte) (*Config, error) {
+	return parseProfile(data, false)
+}
+
+func parseProfile(data []byte, monitorOnly bool) (*Config, error) {
 	if !utf8.Valid(data) || !json.Valid(data) {
 		return nil, errors.New("configuration must contain valid UTF-8 JSON")
 	}
@@ -210,8 +219,8 @@ func parseConfig(data []byte) (*Config, error) {
 		return nil, errors.New("protectionLevel must be cautious, balanced, strong or custom")
 	case c.AnonymousChallenges && c.ProtectionLevel != "strong":
 		return nil, errors.New("anonymousChallenges requires the strong protection level")
-	case c.Mode != "observe" && c.Mode != "enforce":
-		return nil, errors.New("mode must be observe or enforce")
+	case c.Mode != "observe" && c.Mode != "enforce" && c.Mode != "monitor":
+		return nil, errors.New("mode must be observe, monitor or enforce")
 	case c.ListenPort < 1 || c.ListenPort > 65535:
 		return nil, errors.New("listenPort must be 1 to 65535")
 	case c.MaxTrackedClients < 1 || c.MaxTrackedClients > 100000:
@@ -222,6 +231,12 @@ func parseConfig(data []byte) (*Config, error) {
 		return nil, errors.New("maxBodyBytes must be 0 to 16777216")
 	case c.TimeoutMs < 1 || c.TimeoutMs > 120000:
 		return nil, errors.New("timeoutMs must be 1 to 120000")
+	}
+	if monitorOnly {
+		c.Mode = "monitor"
+	}
+	if c.Mode == "monitor" && c.AnonymousChallenges {
+		return nil, errors.New("disable anonymousChallenges for monitor mode")
 	}
 	var err error
 	if c.PublicOrigin, err = parseOrigin(c.PublicOrigin); err != nil {
@@ -273,6 +288,9 @@ func parseConfig(data []byte) (*Config, error) {
 			return nil, errors.New("strictPublicRoutes requires enforce mode and an explicit route list")
 		}
 		for _, r := range c.Routes {
+			if r.MonitorOnly {
+				return nil, errors.New("strictPublicRoutes cannot include monitorOnly routes")
+			}
 			if r.Access == "public" && (r.Contract == nil || r.Contract.Action != "reject" || r.Match != "exact" && r.Contract.Segments == nil) {
 				return nil, fmt.Errorf("strictPublicRoutes: public route %s requires a rejecting contract and an exact path or explicit segments", r.ID)
 			}
@@ -542,6 +560,9 @@ func (r *Route) UnmarshalJSON(data []byte) error {
 	if !validID(r.ID) {
 		return errors.New("invalid route id")
 	}
+	if r.MonitorOnly && r.Access != "public" {
+		return errors.New("monitorOnly applies only to public routes")
+	}
 	if fields["securityClass"] && r.SecurityClass != "api" && r.SecurityClass != "database" {
 		return errors.New("securityClass must be api or database")
 	}
@@ -558,6 +579,16 @@ func (r *Route) UnmarshalJSON(data []byte) error {
 	}
 	if r.AccessProbing != nil && (r.Access != "public" || r.Match != "prefix") {
 		return errors.New("accessProbing requires a public prefix route")
+	}
+	if fields["routeActivity"] {
+		if r.AccessProbing == nil {
+			return errors.New("routeActivity requires accessProbing on a public prefix")
+		}
+		switch r.RouteActivity {
+		case "off", "observe", "throttle":
+		default:
+			return errors.New("routeActivity must be off, observe or throttle")
+		}
 	}
 	if fields["probeSessionDistinctPaths"] {
 		if r.Access != "public" || r.Match != "prefix" {
@@ -660,6 +691,9 @@ func (c *Config) compileRoutes() error {
 	c.grants = make(map[*Route][]*Credential)
 	for i := range c.Routes {
 		r := &c.Routes[i]
+		if err := c.compileActivity(r); err != nil {
+			return fmt.Errorf("route %s: %w", r.ID, err)
+		}
 		if r.ProbeSessionDistinctPaths > c.Probing.DistinctPaths {
 			return fmt.Errorf("route %s: probeSessionDistinctPaths must not exceed probing.distinctPaths", r.ID)
 		}

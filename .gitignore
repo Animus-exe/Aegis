@@ -13,6 +13,8 @@
 *.json
 !/examples/config.server.example.json
 !/examples/policy.example.json
+!/examples/route-activity.json
+!/deploy/monitor.example.json
 !/honey/methods/*.example.json
 .env
 .env.*

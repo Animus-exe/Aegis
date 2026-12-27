@@ -1,0 +1,27 @@
+{
+  "startAt": "2026-12-27T00:00:00Z",
+  "requests": [
+    {"atMs": 0, "method": "GET", "path": "/docs/item-0", "originStatus": 404},
+    {"atMs": 600, "method": "GET", "path": "/docs/item-1", "originStatus": 403},
+    {"atMs": 1200, "method": "GET", "path": "/docs/item-2", "originStatus": 401},
+    {"atMs": 1800, "method": "GET", "path": "/docs/item-3", "originStatus": 405},
+    {"atMs": 2400, "method": "GET", "path": "/docs/item-4", "originStatus": 404},
+    {"atMs": 3000, "method": "GET", "path": "/docs/item-5", "originStatus": 403},
+    {"atMs": 3600, "method": "GET", "path": "/docs/item-6", "originStatus": 401},
+    {"atMs": 4200, "method": "GET", "path": "/docs/item-7", "originStatus": 405},
+    {"atMs": 4800, "method": "GET", "path": "/docs/item-8", "originStatus": 404},
+    {"atMs": 5400, "method": "GET", "path": "/docs/item-9", "originStatus": 403},
+    {"atMs": 6000, "method": "GET", "path": "/docs/item-10", "originStatus": 401},
+    {"atMs": 6600, "method": "GET", "path": "/docs/item-11", "originStatus": 405},
+    {"atMs": 7200, "method": "GET", "path": "/docs/item-12", "originStatus": 404},
+    {"atMs": 7800, "method": "GET", "path": "/docs/item-13", "originStatus": 403},
+    {"atMs": 8400, "method": "GET", "path": "/docs/item-14", "originStatus": 401},
+    {"atMs": 9000, "method": "GET", "path": "/docs/item-15", "originStatus": 405},
+    {"atMs": 9600, "method": "GET", "path": "/docs/item-16", "originStatus": 404},
+    {"atMs": 9700, "method": "GET", "path": "/docs"},
+    {"atMs": 9800, "method": "GET", "path": "/docs"},
+    {"atMs": 9900, "method": "GET", "path": "/docs"},
+    {"atMs": 10000, "method": "GET", "path": "/docs"},
+    {"atMs": 24900, "method": "GET", "path": "/docs"}
+  ]
+}

@@ -8,20 +8,74 @@ const (
 )
 
 type defenseStatus struct {
-	Posture           string `json:"posture"`
-	Coverage          string `json:"coverage"`
-	High              int    `json:"high"`
-	Findings          int    `json:"findings"`
-	Traffic           string `json:"traffic"`
-	AccessDenials     int    `json:"accessDenials"`
-	ProtectedRequests int    `json:"protectedRequests"`
-	Pressure          int    `json:"pressure"`
-	DatabaseExposures int    `json:"databaseExposures"`
-	SustainedPressure bool   `json:"sustainedPressure"`
-	AIAlerts          int    `json:"aiAlerts"`
-	Mitigations       int    `json:"mitigations"`
-	WindowSeconds     int    `json:"windowSeconds"`
-	Truncated         bool   `json:"truncated"`
+	Monitored         *monitoredActivity `json:"monitored,omitempty"`
+	Posture           string             `json:"posture"`
+	Coverage          string             `json:"coverage"`
+	High              int                `json:"high"`
+	Findings          int                `json:"findings"`
+	Traffic           string             `json:"traffic"`
+	AccessDenials     int                `json:"accessDenials"`
+	ProtectedRequests int                `json:"protectedRequests"`
+	Pressure          int                `json:"pressure"`
+	DatabaseExposures int                `json:"databaseExposures"`
+	SustainedPressure bool               `json:"sustainedPressure"`
+	AIAlerts          int                `json:"aiAlerts"`
+	Mitigations       int                `json:"mitigations"`
+	WindowSeconds     int                `json:"windowSeconds"`
+	Truncated         bool               `json:"truncated"`
+}
+
+// Keep outcomes reported by the application and audit feeds separate from
+// enforcement counters. A refused sign-in is not proof of a failed login.
+type monitoredActivity struct {
+	Flagged       int `json:"flagged"`
+	High          int `json:"high"`
+	SignInDenied  int `json:"signInDenied"`
+	LoginFailed   int `json:"loginFailed"`
+	DatabaseFlags int `json:"databaseFlags"`
+}
+
+func (s *defenseStatus) includeMonitored(now time.Time, t *trafficStatus, monitor bool) {
+	if t == nil {
+		return
+	}
+	start := now.Add(-defenseWindow)
+	var counts monitoredActivity
+	for _, e := range t.Entries {
+		if (e.Input == "proxy" && !e.Monitor) || e.At.Before(start) || e.At.After(now) {
+			continue
+		}
+		monitor = true
+		switch e.LoginOutcome {
+		case "signin_denied":
+			counts.SignInDenied++
+		case "login_failed":
+			counts.LoginFailed++
+		}
+		if e.Severity != "info" {
+			counts.Flagged++
+			if e.Kind == "database" {
+				counts.DatabaseFlags++
+			}
+			if e.Severity == "high" {
+				counts.High++
+			}
+		}
+	}
+	if !monitor {
+		return
+	}
+	s.Monitored = &counts
+	if n := len(t.Entries); n > 0 && uint64(n) < t.Total && !t.Entries[n-1].At.Before(start) && n == t.Capacity {
+		s.Truncated = true
+	}
+	if s.Traffic == "quiet" || s.Traffic == "access_attempts" {
+		if counts.High > 0 {
+			s.Traffic = "suspicious"
+		} else if counts.Flagged > 0 && s.Traffic == "quiet" {
+			s.Traffic = "flagged"
+		}
+	}
 }
 
 // Summarize dashboard snapshots only. A review of the site's configuration
@@ -87,7 +141,7 @@ func assessDefense(now time.Time, repo *repositoryStatus, events protectionEvent
 			switch e.Code {
 			case "sustained_pressure":
 				s.SustainedPressure = true
-			case "decoy_probe_limit", "reconnaissance_like", "access_probing", "mixed_violations", "artex_canary_match":
+			case "password_guessing", "decoy_probe_limit", "reconnaissance_like", "access_probing", "route_activity", "mixed_violations", "artex_canary_match":
 				suspicious = true
 			default:
 				suspicious = suspicious || isCanaryHit(e.Code)

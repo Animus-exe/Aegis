@@ -174,6 +174,7 @@ func newSimulationPolicy(name, label string, tokens map[string]string) (*simulat
 	// Validate references first, then detach services before any credential
 	// file loading or external work. Preserve real route grants and expiry.
 	c.AI, c.Dashboard, c.Intelligence = nil, nil, nil
+	c.Notifications = nil
 	// Keep the real dispatcher, validation and session handling. The replay
 	// discards responses, so skip artificial waits and expensive hash chains.
 	if p := c.AgentCanary; p != nil && p.Decoys != nil {

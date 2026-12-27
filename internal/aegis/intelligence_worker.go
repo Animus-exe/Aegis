@@ -4,6 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"hash/maphash"
+	"maps"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -31,14 +34,39 @@ type intelligenceEngine struct {
 	busy         atomic.Bool
 	// The single polling worker owns the outbox. Retain a failed batch under
 	// its original sequence even when a successful write loses its response.
+	// Protected by gate. A lost acknowledgement may still have committed
+	// this snapshot. Carry local sets forward only for the matching sequence.
+	attempt *defenseMemory
 	pending *evidenceBatch
 	seq     uint64
 }
 
 func newIntelligenceEngine(g *guard, store stateBackend) *intelligenceEngine {
 	return &intelligenceEngine{
-		collector: evidenceCollector{rows: make(map[sampleKey]incidentTrace), instance: g.config.Intelligence.Instance},
+		collector: evidenceCollector{seed: maphash.MakeSeed(), failures: newClientTable[failureWindow](min(g.config.MaxTrackedClients, 4096)), rows: make(map[sampleKey]collectedTrace), instance: g.config.Intelligence.Instance},
 		g:         g, store: store, policy: policyRevision(g.config), boot: rand.Text(), gate: make(chan struct{}, 1), jobs: make(chan investigationJob, 1),
+	}
+}
+
+// Merge only local working sets into freshly validated storage. Never
+// mutate a published snapshot or share a set between transaction attempts.
+func (s *defenseMemory) inheritSources(previous *defenseMemory, now time.Time) {
+	byID := map[string]sourceSet{}
+	for _, i := range slices.Concat(previous.Cases, previous.Pending) {
+		if i.open(now) {
+			byID[i.ID] = i.local
+		}
+	}
+	for _, i := range slices.Concat(s.Cases, s.Pending) {
+		i.local = maps.Clone(byID[i.ID])
+	}
+	for k, b := range s.Baselines {
+		if old := previous.Baselines[k]; old != nil && len(old.local) > 0 {
+			b.local = map[int64]sourceSet{}
+			for _, p := range b.Pending {
+				b.local[p.Start] = maps.Clone(old.local[p.Start])
+			}
+		}
 	}
 }
 
@@ -58,6 +86,11 @@ func (w *intelligenceEngine) transact(ctx context.Context, fn func(*defenseMemor
 		if err != nil {
 			return nil, err
 		}
+		if w.attempt != nil && s.Members[w.boot].Sequence == w.attempt.Members[w.boot].Sequence {
+			s.inheritSources(w.attempt, now)
+		} else if prev := w.cache.Load(); prev != nil {
+			s.inheritSources(prev.data, now)
+		}
 		write, err := fn(s, now)
 		if err != nil {
 			return nil, err
@@ -70,10 +103,14 @@ func (w *intelligenceEngine) transact(ctx context.Context, fn func(*defenseMemor
 	})
 	if err != nil {
 		if !errors.Is(err, errNoIncident) && !errors.Is(err, errReviewConflict) {
+			if committed != nil {
+				w.attempt = committed.data
+			}
 			w.degraded.Store(true)
 		}
 		return err
 	}
+	w.attempt = nil
 	w.cache.Store(committed)
 	w.degraded.Store(false)
 	if w.g.config.Intelligence.ShareChallenges {
@@ -136,7 +173,7 @@ func (w *intelligenceEngine) tick(ctx context.Context, repo *repositoryMonitor, 
 // node, with bounded retries for a busy provider and no enforcement access.
 func (s *defenseMemory) claimInvestigation(policy, instance string, high int, now time.Time) *investigationJob {
 	for _, i := range s.Cases {
-		if i.Policy != policy || !i.open(now) {
+		if i.Policy != policy || auditScope(i.Scope) || !i.open(now) {
 			continue
 		}
 		e := i.Evidence

@@ -95,7 +95,7 @@ func (v *violationTracker) add(p *ViolationPolicy, key, kind string, now time.Ti
 	return ""
 }
 
-func (g *guard) violation(client string, route *Route, kind string) {
+func (g *requestGuard) violation(client string, route *Route, kind string) {
 	v := g.violations
 	if v == nil || route == nil {
 		return
@@ -108,7 +108,7 @@ func (g *guard) violation(client string, route *Route, kind string) {
 	}
 }
 
-func (g *guard) groupCooldown(w http.ResponseWriter, client string, route *Route, trial *sandboxTrial) bool {
+func (g *requestGuard) groupCooldown(w http.ResponseWriter, client string, route *Route, trial *sandboxTrial) bool {
 	v := g.violations
 	if v == nil || route == nil {
 		return false

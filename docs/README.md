@@ -1,9 +1,12 @@
 # Aegis guides
 
-Start with [installation](../README.md#install) for a new site or [upgrading an existing service](../deploy/README.md#upgrade-to-0230).
+Start with [installation](../README.md#install) for a new site or [upgrading an existing service](../deploy/README.md#upgrade-to-0250).
 
 | I want to… | Read |
 | --- | --- |
+| Protect a site against AI pentesting tools | [Defenses by tool](../README.md#defense-against-ai-pentesting-tools) |
+| Tune pacing and cooldowns on a public prefix | [Route activity](OPERATIONS.md#mixed-failures-on-a-public-route) |
+| Monitor web, host or database logs | [Live activity, incidents and alerts](MONITORING.md) |
 | Connect Nginx or require private access | [Deployment and rollback](../deploy/README.md) |
 | Configure traffic limits, permissions and caching | [Operations](OPERATIONS.md) |
 | Interpret a Guarded cooldown with zero decoy visits | [Cybertron test results](../README.md#cybertron) |

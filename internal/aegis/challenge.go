@@ -80,7 +80,7 @@ func (b *burstPause) readingForm(row *readHistory, a readAttempt, page uint64, t
 	return c.form(target, a.hint, waitSeconds(b.end.Sub(now)))
 }
 
-func (g *guard) challengeReading(w http.ResponseWriter, r *http.Request, route *Route, form challengeForm, target string, trial *sandboxTrial) bool {
+func (g *requestGuard) challengeReading(w http.ResponseWriter, r *http.Request, route *Route, form challengeForm, target string, trial *sandboxTrial) bool {
 	if g.config.Mode != "enforce" || route.Scraping.Action != "throttle" {
 		g.record("scraping_challenge", false, route)
 		return false
@@ -139,7 +139,7 @@ func (d *scrapeDetector) answerReading(a readAttempt, target, ticket, answer str
 	return form, 200
 }
 
-func (g *guard) verifyReading(w http.ResponseWriter, r *http.Request, route *Route, client, path string) {
+func (g *requestGuard) verifyReading(w http.ResponseWriter, r *http.Request, route *Route, client, path string) {
 	const invalid = "scraping_challenge_invalid"
 	reject := func(status int) { g.refuse(w, status, invalid, 0, route) }
 	if g.config.Mode != "enforce" || route.Scraping.Action != "throttle" ||

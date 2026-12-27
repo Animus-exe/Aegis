@@ -13,12 +13,14 @@ import (
 // Explicit opt-in. A site's shared history is separate from its admission
 // tables and contains no request paths, addresses, bodies or credentials.
 type IntelligenceConfig struct {
-	ShareChallenges bool   `json:"shareChallenges,omitempty"`
-	Instance        string `json:"instance"`
-	File            string `json:"file,omitempty"`
-	Endpoint        string `json:"endpoint,omitempty"`
-	TokenFile       string `json:"tokenFile,omitempty"`
-	RetentionDays   int    `json:"retentionDays,omitempty"`
+	Thresholds      *IncidentThresholds `json:"thresholds,omitempty"`
+	PasswordRoutes  []string            `json:"passwordRoutes,omitempty"`
+	ShareChallenges bool                `json:"shareChallenges,omitempty"`
+	Instance        string              `json:"instance"`
+	File            string              `json:"file,omitempty"`
+	Endpoint        string              `json:"endpoint,omitempty"`
+	TokenFile       string              `json:"tokenFile,omitempty"`
+	RetentionDays   int                 `json:"retentionDays,omitempty"`
 }
 
 func (i *IntelligenceConfig) UnmarshalJSON(raw []byte) error {
@@ -35,10 +37,21 @@ func (i *IntelligenceConfig) UnmarshalJSON(raw []byte) error {
 func (c *Config) validateIntelligence() error {
 	i := c.Intelligence
 	if i == nil {
+		if c.Notifications != nil && c.Notifications.Mode == "high" {
+			return errors.New("high severity notifications require intelligence")
+		}
 		if c.AI != nil && c.AI.ReviewIncidents {
 			return errors.New("ai.reviewIncidents requires intelligence")
 		}
 		return nil
+	}
+	if err := checkList(i.PasswordRoutes, "intelligence.passwordRoutes"); err != nil {
+		return err
+	}
+	for _, id := range i.PasswordRoutes {
+		if !slices.ContainsFunc(c.Routes, func(r Route) bool { return r.ID == id && r.Access == "public" }) {
+			return errors.New("intelligence.passwordRoutes must reference public route IDs")
+		}
 	}
 	if i.ShareChallenges && (!c.challengeAvailable() || c.Mode != "enforce") {
 		return errors.New("shareChallenges requires enforce mode and eligible Strong reading routes")
@@ -121,6 +134,7 @@ func (c *Config) intelligenceBackend() (stateBackend, error) {
 // Host-local paths, listener addresses and all credential material are excluded.
 func policyRevision(c *Config) string {
 	p := *c
+	p.Notifications = nil
 	p.Intelligence, p.Dashboard, p.Credentials = nil, nil, nil
 	p.ListenPort, p.UpstreamOrigin = 0, ""
 	if p.AI != nil {
@@ -137,10 +151,20 @@ func policyRevision(c *Config) string {
 			scopes[cred.ID] = slices.Sorted(slices.Values(cred.Methods))
 		}
 	}
+	var thresholds *IncidentThresholds
+	var passwordRoutes *[]string
+	if i := c.Intelligence; i != nil {
+		thresholds = i.Thresholds
+		if i.PasswordRoutes != nil {
+			passwordRoutes = &i.PasswordRoutes
+		}
+	}
 	data, _ := json.Marshal(struct {
+		Thresholds     *IncidentThresholds `json:"thresholds,omitempty"`
+		PasswordRoutes *[]string           `json:"passwordRoutes,omitempty"`
 		*Config
 		Scopes map[string][]string `json:"credentialMethods,omitempty"`
-	}{&p, scopes})
+	}{thresholds, passwordRoutes, &p, scopes})
 	return fmt.Sprintf("%x", sha256.Sum256(append([]byte(version+"\n"), data...)))[:16]
 }
 

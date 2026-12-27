@@ -19,6 +19,7 @@ type trafficMinute struct {
 }
 
 type trafficBaseline struct {
+	local       map[int64]sourceSet
 	Scope       string          `json:"scope"`
 	Route       string          `json:"route"`
 	Policy      string          `json:"policy"`
@@ -69,7 +70,14 @@ func (b *trafficBaseline) learn(row trafficMinute) (string, *baselineDeviation) 
 	return "", nil
 }
 
-func (s *defenseMemory) contribute(policy, route, scope string, row trafficMinute, now time.Time) {
+func baselineKey(policy, route, scope string) string {
+	if auditScope(scope) {
+		return policy + "/" + scope
+	}
+	return policy + "/" + route
+}
+
+func (s *defenseMemory) contribute(policy, route, scope string, row trafficMinute, now time.Time, sources ...sourceSet) {
 	// Site and route share the same request. Count late site arrivals once.
 	late := func() {
 		if route == "" {
@@ -80,7 +88,7 @@ func (s *defenseMemory) contribute(policy, route, scope string, row trafficMinut
 		late()
 		return
 	}
-	key := policy + "/" + route
+	key := baselineKey(policy, route, scope)
 	b := s.Baselines[key]
 	if b == nil {
 		if len(s.Baselines) >= maxBaselines {
@@ -102,6 +110,14 @@ func (s *defenseMemory) contribute(policy, route, scope string, row trafficMinut
 	if row.Start <= b.Last.Start {
 		late()
 		return
+	}
+	if len(sources) > 0 && len(sources[0]) > 0 {
+		if b.local == nil {
+			b.local = map[int64]sourceSet{}
+		}
+		set := b.local[row.Start]
+		set.merge(sources[0])
+		b.local[row.Start] = set
 	}
 	for idx := range b.Pending {
 		if p := &b.Pending[idx]; p.Start == row.Start {
@@ -129,8 +145,9 @@ func (s *defenseMemory) finalize(now time.Time) {
 			b.Pending = b.Pending[1:]
 			if code, dev := b.learn(row); dev != nil {
 				// The completing worker may have contributed no traffic to this minute.
-				s.correlate(b.Policy, b.Scope, incidentTrace{at, at, "", b.Route, code, "signal", 1}, dev)
+				s.addTrace(b.Policy, b.Scope, collectedTrace{incidentTrace: incidentTrace{at, at, "", b.Route, code, "signal", 1}, sources: b.local[row.Start]}, dev, IncidentThresholds{})
 			}
+			delete(b.local, row.Start)
 		}
 	}
 }

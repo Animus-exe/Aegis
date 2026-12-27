@@ -24,13 +24,16 @@ import (
 	"aegis/examples"
 )
 
-const version = "0.23.0"
+const version = "0.25.0"
 const loopback = "127.0.0.1"
 const usage = `aegis — HTTP protection proxy
   aegis --init-autonomous --help                             Configure AI traffic protection for your site
-  aegis --check-server [--private-only] <config.json>        Validate deployment and credentials offline
+  aegis --check-server [--private-only | --monitor-only | --logs-only] <config.json>  Validate deployment and credentials offline
+  aegis --test-notifications <config.json>                   Send one test message to the configured chat
   aegis --check-provider <config.json>                       Send synthetic reviews to configured models (may incur charges)
-  aegis --server [--private-only] <config.json>              Start with deployment checks
+  aegis --server [--private-only | --monitor-only | --logs-only] <config.json>        Start with deployment checks, SIGHUP to reload
+                                                             --monitor-only observes public policy matches
+                                                             --logs-only serves only the private dashboard
                                                              --private-only requires private routes and no interactive decoys
   aegis --simulate <current.json> <candidate.json> <scenarios.json>
                                                              Compare synthetic requests offline
@@ -55,7 +58,11 @@ const usage = `aegis — HTTP protection proxy
   aegis --version                                            Print the release version`
 
 func validateConfig(data []byte, server bool) (*Config, error) {
-	c, err := parseConfig(data)
+	return validateDeployment(data, server, false)
+}
+
+func validateDeployment(data []byte, server, monitorOnly bool) (*Config, error) {
+	c, err := parseProfile(data, monitorOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -84,8 +91,8 @@ func validateConfig(data []byte, server bool) (*Config, error) {
 	}
 	publicHost := strings.TrimSuffix(public.Hostname(), ".")
 	switch {
-	case c.Mode != "enforce":
-		return nil, errors.New("the server profile requires enforce mode")
+	case c.Mode != "enforce" && c.Mode != "monitor":
+		return nil, errors.New("the server profile requires enforce mode or explicit --monitor-only")
 	case public.Scheme != "https" || publicHost == "example.com":
 		return nil, errors.New("set publicOrigin to your site's HTTPS origin")
 	case host == publicHost:
@@ -274,10 +281,13 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, stderr 
 
 	file := command
 	providerCheck := command == "--check-provider"
+	notificationTest := command == "--test-notifications"
 	server := command == "--server" || command == "--check-server" || providerCheck
-	check := command == "--check" || command == "--check-server" || providerCheck
+	check := command == "--check" || command == "--check-server" || providerCheck || notificationTest
 	privateOnly := (command == "--server" || command == "--check-server") && len(args) == 3 && args[1] == "--private-only"
-	if privateOnly {
+	monitorOnly := (command == "--server" || command == "--check-server") && len(args) == 3 && args[1] == "--monitor-only"
+	logsOnly := (command == "--server" || command == "--check-server") && len(args) == 3 && args[1] == "--logs-only"
+	if privateOnly || monitorOnly || logsOnly {
 		file = args[2]
 	} else if (server || check) && len(args) == 2 {
 		file = args[1]
@@ -287,25 +297,24 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, stderr 
 	if file == "" || strings.HasPrefix(file, "-") {
 		return errors.New(usage)
 	}
-	data, err := os.ReadFile(file)
-	if err != nil {
-		return fmt.Errorf("read configuration: %w", err)
+	load := func() (*Config, error) {
+		c, err := readDeployment(file, server, privateOnly, monitorOnly || logsOnly)
+		if err == nil && logsOnly {
+			if c.Dashboard == nil || c.Dashboard.Traffic == nil || len(c.Dashboard.Traffic.Inputs) == 0 {
+				return nil, errors.New("--logs-only requires dashboard.traffic.inputs")
+			}
+			c.logsOnly = true
+		}
+		return c, err
 	}
-	c, err := validateConfig(data, server)
+	c, err := load()
 	if err != nil {
 		return err
 	}
-	// Keep the service's privacy requirement independent of the policy
-	// file being deployed. Unlisted paths already fail closed with a route list.
-	if privateOnly && c.AgentCanary != nil && c.AgentCanary.Decoys != nil {
-		return errors.New("--private-only requires disabling public interactive decoys")
-	}
-	if privateOnly && (len(c.Routes) == 0 || slices.ContainsFunc(c.Routes, func(r Route) bool {
-		return r.Access != "private"
-	})) {
-		return errors.New("--private-only requires an explicit route list with every route private")
-	}
 	if check {
+		if err := checkHistoryPath(c.ipHistoryPath(), false); err != nil {
+			return err
+		}
 		if _, err := c.loadSandbox(ctx, time.Now()); err != nil {
 			return err
 		}
@@ -321,6 +330,20 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, stderr 
 		if err := c.checkCoordinationSecret(secrets); err != nil {
 			return err
 		}
+		n, err := c.loadNotifier()
+		if err != nil {
+			return err
+		}
+		if notificationTest {
+			if n == nil {
+				return errors.New("configure notifications first")
+			}
+			if err := n.post(ctx, "Test message from the protection log"); err != nil {
+				return fmt.Errorf("notification test failed: %w", err)
+			}
+			_, err = fmt.Fprintln(out, "Test message sent to", n.cfg.Provider)
+			return err
+		}
 		if providerCheck {
 			return checkProvider(ctx, c, secrets, out)
 		}
@@ -328,10 +351,42 @@ func runWithInput(ctx context.Context, args []string, in io.Reader, out, stderr 
 			_, err = fmt.Fprintln(out, "Configuration valid (enforce mode, private routes only).")
 			return err
 		}
-		_, err = fmt.Fprintf(out, "Configuration valid (%s mode).\n", c.Mode)
+		mode := c.Mode
+		if c.logsOnly {
+			mode = "logs-only"
+		}
+		_, err = fmt.Fprintf(out, "Configuration valid (%s mode).\n", mode)
 		return err
 	}
-	return serve(ctx, c, out, stderr)
+	reload := make(chan os.Signal, 1)
+	signal.Notify(reload, syscall.SIGHUP)
+	defer signal.Stop(reload)
+	return serveReloadable(ctx, c, out, stderr, reload, load)
+}
+
+func readDeployment(file string, server, privateOnly, monitorOnly bool) (*Config, error) {
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, fmt.Errorf("read configuration: %w", err)
+	}
+	c, err := validateDeployment(data, server, monitorOnly)
+	if err != nil {
+		return nil, err
+	}
+	// Keep the service's privacy requirement independent of the policy
+	// file being deployed. Unlisted paths already fail closed with a route list.
+	if privateOnly && c.Mode != "enforce" {
+		return nil, errors.New("--private-only requires enforce mode")
+	}
+	if privateOnly && c.AgentCanary != nil && c.AgentCanary.Decoys != nil {
+		return nil, errors.New("--private-only requires disabling public interactive decoys")
+	}
+	if privateOnly && (len(c.Routes) == 0 || slices.ContainsFunc(c.Routes, func(r Route) bool {
+		return r.Access != "private"
+	})) {
+		return nil, errors.New("--private-only requires an explicit route list with every route private")
+	}
+	return c, nil
 }
 
 // Main runs the Aegis command-line interface.

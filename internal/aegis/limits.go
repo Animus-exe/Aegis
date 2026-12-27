@@ -134,11 +134,15 @@ func probeFor(client, visitor string, route *Route) probeAttempt {
 	return a
 }
 
+type admissionCapacity struct {
+	mu     sync.Mutex
+	active int
+}
+
 type limits struct {
-	mu      sync.Mutex
+	*admissionCapacity
 	last    time.Time
 	enforce bool
-	active  int
 	max     int
 	site    *routeLimits
 	routes  map[string]*routeLimits
@@ -152,11 +156,12 @@ type limits struct {
 
 func newLimits(c *Config) *limits {
 	l := &limits{
-		enforce: c.Mode == "enforce",
-		max:     c.MaxConcurrent,
-		routes:  make(map[string]*routeLimits),
-		policy:  c.Probing,
-		probes:  newClientTable[probeWindow](c.MaxTrackedClients),
+		admissionCapacity: &admissionCapacity{},
+		enforce:           c.Mode == "enforce",
+		max:               c.MaxConcurrent,
+		routes:            make(map[string]*routeLimits),
+		policy:            c.Probing,
+		probes:            newClientTable[probeWindow](c.MaxTrackedClients),
 	}
 	newBudget := func(rate Rate, reason string, shared bool) *budget {
 		size := c.MaxTrackedClients
@@ -284,7 +289,10 @@ func (l *limits) acquireTrial(client string, route *Route, now time.Time, denied
 			reason, retryAfter = "", 0
 		}
 	}
-	if l.enforce && reason != "" {
+	if reason != "" && route != nil && route.MonitorOnly && trial.wouldBlock(reason) {
+		reason, retryAfter = "", 0
+	}
+	if l.enforce && reason != "" && (route == nil || !route.MonitorOnly) {
 		return nil, reason, retryAfter
 	}
 	if l.active >= l.max {

@@ -118,7 +118,7 @@ func (a *agentSessions) record(id string, now time.Time, hold time.Duration, dec
 
 // Reserve canaries even in observation mode, just like unlisted paths.
 // Only enforce-mode public traffic can start or receive a session limit.
-func (g *guard) agentControl(w http.ResponseWriter, r *http.Request, client, path string, artexBlocked bool, route *Route, rt *decoyRuntime, family string, trial *sandboxTrial) bool {
+func (g *requestGuard) agentControl(w http.ResponseWriter, r *http.Request, client, path string, artexBlocked bool, route *Route, rt *decoyRuntime, family string, trial *sandboxTrial) bool {
 	p := rt.policy
 	if p == nil {
 		return false

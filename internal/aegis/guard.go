@@ -24,7 +24,10 @@ const (
 )
 
 type guard struct {
+	traffic   *trafficLog
+	ipHistory *ipHistory
 	*counters
+	notifier         *notifier
 	ai               *aiMonitor
 	dashboardDigest  [32]byte
 	config           *Config
@@ -32,6 +35,7 @@ type guard struct {
 	transport        *http.Transport
 	limits           *limits
 	access           *accessTracker
+	activity         *activityTracker
 	scraping         *scrapeDetector
 	visitors         *visitorSigner
 	agentSessions    *agentSessions
@@ -81,11 +85,16 @@ func newGuard(c *Config) (*guard, error) {
 	if err != nil {
 		return nil, err
 	}
+	notifications, err := c.loadNotifier()
+	if err != nil {
+		return nil, err
+	}
 	counts := newCounters(c)
-	g := &guard{config: c, public: public, upstream: upstream, limits: newLimits(c),
-		ai: newAIMonitor(c.effectiveProvider(secrets), counts, secrets.key), dashboardDigest: secrets.dashboard,
+	g := &guard{traffic: newTrafficLog(c.Dashboard), config: c, public: public, upstream: upstream, limits: newLimits(c),
+		notifier: notifications,
+		ai:       newAIMonitor(c.effectiveProvider(secrets), counts, secrets.key), dashboardDigest: secrets.dashboard,
 		now: time.Now, timeout: timeout, transport: transport, counters: counts,
-		access: newAccessTracker(c), scraping: newScrapeDetector(c), violations: newViolationTracker(c)}
+		access: newAccessTracker(c), activity: newActivityTracker(c), scraping: newScrapeDetector(c), violations: newViolationTracker(c)}
 	g.sandbox, err = c.loadSandbox(context.Background(), g.now())
 	if err != nil {
 		return nil, err
@@ -160,7 +169,10 @@ func accessToken(h http.Header) string {
 	return legacy[0]
 }
 
-func (g *guard) refuse(w http.ResponseWriter, status int, reason string, retry int, route *Route) {
+func (g *requestGuard) refuse(w http.ResponseWriter, status int, reason string, retry int, route *Route) {
+	if status == http.StatusTooManyRequests && g.login != 0 {
+		g.loginFailure(route)
+	}
 	g.record(reason, true, route)
 	writeRefusal(w, status, reason, retry)
 }
@@ -191,7 +203,7 @@ func probeKey(client string, route *Route) string {
 	return client
 }
 
-func (g *guard) miss(a probeAttempt, client, path string) {
+func (g *requestGuard) miss(a probeAttempt, client, path string) {
 	a.shield.denied(g, client, path)
 	if a.address == "" {
 		return // A shadow retry would have stopped before reaching the origin.
@@ -205,7 +217,7 @@ func (g *guard) miss(a probeAttempt, client, path string) {
 
 // Record just the first failed check for a request. The route owns the
 // schema. No field names, values or request contents enter the counters.
-func (g *guard) contractRefusal(w http.ResponseWriter, client string, route *Route, reason string, evidence func(string) bool) bool {
+func (g *requestGuard) contractRefusal(w http.ResponseWriter, client string, route *Route, reason string, evidence func(string) bool) bool {
 	if reason == "" {
 		return false
 	}
@@ -214,7 +226,7 @@ func (g *guard) contractRefusal(w http.ResponseWriter, client string, route *Rou
 		if evidence("contract") {
 			return true
 		}
-		if g.config.Mode == "enforce" {
+		if g.config.Mode == "enforce" && !route.MonitorOnly {
 			g.refuse(w, http.StatusBadRequest, reason, 0, route)
 			return true
 		}
@@ -223,15 +235,93 @@ func (g *guard) contractRefusal(w http.ResponseWriter, client string, route *Rou
 	return false
 }
 
-func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// Per-request context carries only keyed in-memory identities. Background
+// signals without a request keep their source count unavailable.
+type requestGuard struct {
+	*guard
+	source, login uint64
+	attempt       activityAttempt
+	entry         *trafficEvent
+	route         *Route
+}
+
+func (g *requestGuard) record(reason string, rejected bool, route *Route) {
+	if e := g.entry; e != nil {
+		if e.Reason == "" || rejected {
+			e.Reason = reason
+		}
+		action := "observed"
+		if rejected {
+			action = "blocked"
+			e.Action = action
+		}
+		if reason != "route_not_found" {
+			e.highlight(protectionSeverity(reason, action), reason)
+		}
+	}
+	g.recordSource(reason, rejected, route, g.source)
+}
+
+func (g *requestGuard) signalRoute(reason string, route *Route) {
+	g.watchSignal(reason)
+	g.signalSource(reason, route, g.source)
+}
+
+func (g *requestGuard) signal(reason string) {
+	g.signalRoute(reason, g.route)
+}
+
+func (g *requestGuard) loginFailure(route *Route) {
+	t := g.config.Intelligence.thresholds()
+	level, crossed, failures := g.failureTracker().failure(g.now(), route, "", g.login, g.source, t)
+	if g.entry != nil {
+		if failures > 0 {
+			g.entry.PageFailures, g.entry.WindowSeconds = failures, t.WindowSeconds
+		}
+		g.entry.highlight(level, "password_guessing")
+	}
+	if crossed {
+		// The collector already has the underlying failure count. Emit one
+		// dashboard signal per crossing without recording a second trace.
+		g.signalRoute("password_guessing", route)
+	}
+}
+
+func (g *requestGuard) upstreamFailure() {
+	g.count(&g.m.UpstreamFailures)
+	if g.intelligence != nil {
+		g.intelligence.collector.note(g.now(), nil, "", "upstream_failure")
+	}
+}
+
+func (proxy *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == proxyHealthPath {
+		proxy.serveHealth(w, r)
+		return
+	}
+	g := &requestGuard{guard: proxy}
 	g.count(&g.m.Requests)
 	var tracked *Route
 	if g.intelligence != nil {
 		// Count once per request, including pre-routing denials. Route IDs are
 		// captured only after canonicalization and host validation.
-		defer func() { g.intelligence.collector.note(g.now(), tracked, "", "request") }()
+		defer func() { g.intelligence.collector.noteSource(g.now(), tracked, "", "request", g.source) }()
 	}
 	reject := func(status int, reason string) { g.refuse(w, status, reason, 0, tracked) }
+	client := g.clientIP(r)
+	if g.traffic != nil {
+		tw := &trafficWriter{ResponseWriter: w, start: time.Now()}
+		w = tw
+		g.entry = &trafficEvent{Kind: "web", Input: "proxy", Format: "proxy", Method: safeMethod(r.Method), Monitor: g.config.Mode != "enforce",
+			HTTPVersion: safeHTTPVersion(r.Proto), HasQuery: strings.Contains(r.RequestURI, "?"), AddressField: "peer"}
+		if peer, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && slices.Contains(g.config.TrustedProxies, normalizeAddress(peer)) {
+			g.entry.AddressField = "trusted_proxy"
+		}
+		defer g.endTraffic(tw, client)
+	}
+	if g.intelligence != nil {
+		g.source = g.intelligence.collector.key(client)
+	}
 	if r.Method == http.MethodConnect {
 		reject(405, "method_not_allowed")
 		return
@@ -244,7 +334,6 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		reject(400, "invalid_host")
 		return
 	}
-	client := g.clientIP(r)
 	if client == "" {
 		reject(400, "invalid_client")
 		return
@@ -269,8 +358,22 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	route := c.matchRoute(path)
+	if g.entry != nil {
+		g.entry.webTarget(c, route, path)
+	}
+	if tracker := g.failureTracker(); tracker != nil && c.Intelligence.loginPage(route, pathKey(path)) {
+		g.login = tracker.key(pathKey(path))
+	}
 	if c.Dashboard != nil || g.intelligence != nil {
 		tracked = route
+		g.route = route
+	}
+	indicator, artexBlocked, family := g.classifyClient(r.Header)
+	if family == "artex" && g.intelligence != nil {
+		g.intelligence.collector.note(g.now(), nil, "", "artex")
+	}
+	if g.entry != nil && family != "unlabelled" {
+		g.entry.Family = family
 	}
 	// Publishing database-backed responses requires an explicit per-route
 	// decision, including when behavioral controls run in observe mode.
@@ -279,7 +382,6 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	private := route != nil && route.Access == "private"
-	indicator, artexBlocked, family := g.classifyClient(r.Header)
 	var token string
 	if private {
 		token = accessToken(r.Header)
@@ -291,7 +393,9 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Private authorization stays independent of public session controls.
 	var trial *sandboxTrial
-	if !private && g.sandbox != nil {
+	if route != nil && route.MonitorOnly && c.Mode == "enforce" {
+		trial = &sandboxTrial{}
+	} else if !private && g.sandbox != nil {
 		trial = g.sandbox.begin(g.now())
 	}
 	rt := g.decoys.current.Load()
@@ -308,7 +412,8 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	review := c.AI.covers(route)
 	reviewSession := review && (c.AI.SessionCookie || route.Scraping != nil && route.Scraping.VisitorCookie)
 	var visitor string
-	if reviewSession || route != nil && (route.AccessProbing.signed() || route.ProbeSessionDistinctPaths > 0) {
+	if reviewSession || route != nil && (route.AccessProbing.signed() || route.ProbeSessionDistinctPaths > 0 ||
+		route.activity != nil && route.Scraping != nil && route.Scraping.VisitorCookie) {
 		visitor = g.visitors.read(r.Header, g.now())
 	}
 	var probe probeAttempt
@@ -342,6 +447,10 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	access, ok := g.admitAccess(w, route, client, visitor, trial)
 	if !ok {
+		return
+	}
+	if access.address != "" && probe.address != "" && route.activity != nil &&
+		!g.admitActivity(w, route, access, visitor, trial) {
 		return
 	}
 	var reviewKey string
@@ -386,6 +495,7 @@ func (g *guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		w.Header().Set("Allow", strings.Join(route.Methods, ", "))
+		g.recordActivity(route, path, http.StatusMethodNotAllowed, trial)
 		reject(405, "method_not_allowed")
 		return
 	}
@@ -560,7 +670,7 @@ func preventResponseStorage(h http.Header) {
 	}
 }
 
-func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, target string, route *Route, read readAttempt, access accessAttempt, probe probeAttempt, reviewKey string, trial *sandboxTrial, family string) {
+func (g *requestGuard) forward(w http.ResponseWriter, r *http.Request, client, path, target string, route *Route, read readAttempt, access accessAttempt, probe probeAttempt, reviewKey string, trial *sandboxTrial, family string) {
 	dst, err := url.ParseRequestURI(target)
 	if err != nil {
 		g.refuse(w, 400, "invalid_target", 0, nil)
@@ -590,12 +700,18 @@ func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, ta
 			if res.StatusCode == http.StatusSwitchingProtocols {
 				return errors.New("unsupported origin upgrade")
 			}
-			if g.intelligence != nil {
+			if g.intelligence != nil || g.login != 0 {
 				switch res.StatusCode {
-				case 401, 403:
-					g.intelligence.collector.note(g.now(), route, "origin_denied", "signal")
+				case 401, 403, 429:
+					if g.login != 0 {
+						g.loginFailure(route)
+					} else if res.StatusCode != 429 {
+						g.intelligence.collector.noteSource(g.now(), route, "origin_denied", "signal", g.source)
+					}
 				case 404, 405:
-					g.intelligence.collector.note(g.now(), route, "origin_miss", "signal")
+					if g.intelligence != nil {
+						g.intelligence.collector.noteSource(g.now(), route, "origin_miss", "signal", g.source)
+					}
 				}
 			}
 			h := res.Header
@@ -605,6 +721,7 @@ func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, ta
 				preventResponseStorage(h)
 				return nil
 			}
+			g.recordActivity(route, path, res.StatusCode, trial)
 			if g.config.NoStoreAppSessions && (appSession || len(h.Values("Set-Cookie")) > 0 ||
 				res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden) {
 				preventResponseStorage(h)
@@ -663,7 +780,7 @@ func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, ta
 			if errors.Is(req.Context().Err(), context.Canceled) {
 				return
 			}
-			g.count(&g.m.UpstreamFailures)
+			g.upstreamFailure()
 			if errors.Is(err, context.DeadlineExceeded) || errors.Is(req.Context().Err(), context.DeadlineExceeded) {
 				g.refuse(w, 504, "upstream_timeout", 0, route)
 			} else {
@@ -675,12 +792,19 @@ func (g *guard) forward(w http.ResponseWriter, r *http.Request, client, path, ta
 	defer func() {
 		if failure := recover(); failure != nil {
 			if failure == http.ErrAbortHandler && r.Context().Err() != context.Canceled {
-				g.count(&g.m.UpstreamFailures)
+				g.upstreamFailure()
 			}
 			panic(failure)
 		}
 	}()
-	trial.forwarded(g, route, r.Method, family)
+	if g.entry != nil {
+		g.entry.Action = "forwarded"
+		if trial != nil && trial.reason != "" {
+			g.entry.Reason = trial.reason
+			g.entry.highlight("low", trial.reason)
+		}
+	}
+	trial.forwarded(g.guard, route, r.Method, family, g.source)
 	g.forwarded(route)
 	proxy.ServeHTTP(w, r)
 }

@@ -86,6 +86,18 @@ On a public prefix, compare a route without `accessProbing` to the same route wi
 
 The first response establishes a signed session. The two visits to `/items/a` count as one denied path. Request 5 triggers `access_probing`. Only request 6 receives a local 429 with `access_cooldown`. The second visitor on the same address and the first visitor after expiry both reach the simulated application.
 
+## Compare mixed failures
+
+From the source root after building `./aegis`, compare the server starter with a temporary copy that disables only the [mixed failure rule](OPERATIONS.md#mixed-failures-on-a-public-route). This fixture uses ordinary requests without a signed cookie, product label or decoy interaction.
+
+```sh
+work=$(mktemp -d)
+sed 's/"id": "site"/"id": "site", "routeActivity": "off"/' examples/config.server.example.json > "$work/off.json"
+./aegis --simulate "$work/off.json" examples/config.server.example.json examples/route-activity.json
+```
+
+The [22-request fixture](../examples/route-activity.json) produces 22 forwarded requests with the rule off and 18 with the starter. Request 16 records `route_activity`. Request 17 reaches the application and starts pacing. Requests 18–21 receive local 429 responses, two for pacing and two for cooldown. Request 22 reaches the simulated origin at the cooldown deadline. Expect five changed rows, four newly blocked requests and zero newly forwarded requests.
+
 ## Interpret the report
 
 Start with `summary.newlyForwarded` to catch an unintended expansion of access. Check `newlyBlocked` for legitimate traffic that could be interrupted. These counts measure changes in forwarding. An application returning `401` and a guard refusing credentials locally can produce identical HTTP statuses but have different `reachedOrigin` values.

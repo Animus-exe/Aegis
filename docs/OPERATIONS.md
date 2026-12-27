@@ -142,6 +142,29 @@ An empty policy object defaults to observation with the same IP threshold and ti
 
 For coordinated installations, back up incident history and upgrade all readers and writers before enabling the rule. Older builds reject the new configuration field and incident codes. Keep the previous configuration and history together for rollback.
 
+## Mixed failures on a public route
+
+This rule runs independently of the reading detector. It uses the most specific matching public prefix with `accessProbing`. Private routes, exact routes and unmatched paths never participate. An installation with only the `/` prefix shares one route history across its public paths. Separately configured prefixes have separate histories, regardless of `probeScope`.
+
+Aegis counts distinct paths over a sliding 30 seconds. A mixed sample needs **both** a missing or disallowed path (application 404 or 405, or a local method 405 on that route) **and** an application access denial (401 or 403). Query changes, case, equivalent encodings and a trailing slash do not add a path. A repeat refreshes its timestamp and category without advancing the response. The existing separate limits still apply to each kind of failure. Local access refusals and projected blocks do not add evidence to this rule.
+
+| Profile | Returned signed visitor | IP address |
+| --- | ---: | ---: |
+| Balanced, autonomous app profile, server starter | 8 | 16 |
+| Strong | 4 | 8 |
+
+The visitor column applies only where the route already uses a signed visitor. For custom policies the IP threshold is the smaller of the two `distinctPaths` settings, with a minimum of 3. The visitor threshold is half that value rounded down, with a minimum of 2. Independent limits keep their own thresholds and timing.
+
+1. At the threshold, Aegis records `route_activity`. An application response used as evidence has already reached the application.
+2. One more distinct failure while the sample still qualifies starts pacing. The next request must wait two seconds. Early requests receive a local 429 with `Retry-After` in whole seconds and `Cache-Control: no-store`. A successful 2xx after waiting clears pacing.
+3. Three early retries or another distinct qualifying failure on a paced request start a 15-second cooldown. Refused retries do not extend it. Other limits can still apply after it expires.
+
+A valid signed visit contributes to both the lower visitor threshold and the higher IP threshold. Requests without a usable cookie share the IP budget. This rule never issues a cookie or changes caching for successful requests. A visitor who returned a valid cookie and received a 2xx on the same route and IP within the last 30 seconds can continue during shared pacing and cooldown if their session has no recent qualifying failure. Issuing a cookie alone is insufficient. A late success during cooldown cannot earn this exception. A failure revokes it. The exception applies only to this rule's IP limit.
+
+On upgrade, omitting `routeActivity` follows both source actions. Both must throttle for enforcement. An observed source keeps this rule in observation, including when the default site probing action is used. Without `accessProbing` the rule is inactive. On an eligible route choose `"routeActivity":"observe"`, `"routeActivity":"off"` or `"routeActivity":"throttle"`. Explicit throttling requires both sources to throttle. Site monitoring, route monitoring and sandbox preview still take precedence.
+
+Histories store process-local digests, timestamps and counters. Each IP, session and continuity table is bounded separately by `maxTrackedClients`. A history keeps at most 64 path entries. Sandbox previews use separate bounded histories. If session failures cannot be recorded, new continuity grants on that route pause for one window. See [monitoring](MONITORING.md#review-route-activity) and [reproduction](simulation.md#compare-mixed-failures).
+
 ## Reading limits
 
 A new autonomous `--app-auth` policy sets `scraping.action` to `throttle`, uses signed visitors and sets `scraping.scope` to `section`. Very regular bursts can prompt a two-second retry after 25 distinct HTML reads. Continued collection can trigger pacing, then a 15-second short cooldown or a 30-second sustained cooldown. The pause ends after at most 12 seconds. Visitors without cookie storage share an IP history. Set the route's `scraping.action` to `observe` to measure impact without refusing reads. The CLI `--observe` option controls AI actions only.
@@ -312,6 +335,8 @@ Defaults per process are six calls per rolling minute and 200 per UTC day, share
 With `ai.action` set to `throttle` in enforce mode, local checks can apply pacing and temporary cooldowns. By default, address-based recommendations affect local violations only. Signed sessions can be limited individually, including valid reads. Provider failures leave local rules in effect.
 
 ## Apply changes
+
+For compatible policy changes on 0.25.0, [validate and reload the service](MONITORING.md#reload-and-health). The supplied service unit includes `ExecReload`. Older units may need an update. A binary upgrade or a change to startup flags requires a restart.
 
 [Compare your current and candidate policies](simulation.md) with synthetic visits first. Check newly forwarded requests for unintended access changes and newly blocked requests for interrupted workflows.
 
