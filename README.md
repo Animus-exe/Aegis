@@ -2,11 +2,13 @@
 
 <p align="center">
   <strong><a href="#install">Install</a></strong> &nbsp;·&nbsp;
+  <a href="#whats-new-in-0260">What’s new</a> &nbsp;·&nbsp;
+  <a href="#artex-and-decepticon-test-results">Test results</a> &nbsp;·&nbsp;
   <a href="#try-it-offline">Try it offline</a> &nbsp;·&nbsp;
   <a href="#dashboard">Dashboard</a> &nbsp;·&nbsp;
   <a href="docs/README.md">Guides</a> &nbsp;·&nbsp;
   <a href="https://github.com/Vurzumm/Aegis/releases/tag/v0.26.0">Release notes</a> &nbsp;·&nbsp;
-  <a href="https://orclabs.io/aegis/">Traffic demo</a>
+  <a href="https://orclabs.io/">ORC Labs ↗</a>
 </p>
 
 **Aegis is a reverse proxy that runs on your server.** It limits repeated probes, checks access to private routes and caps the work that busy endpoints can send to your app. Open the private dashboard to see which requests reached the app, which rule intervened and when a restriction ends.
@@ -17,9 +19,26 @@ One Go binary includes the proxy and dashboard. Local rules work without an acco
 
 <p align="center"><sub>Sample traffic and model responses · <a href="https://orclabs.io/aegis/#demo">Replay the 22-request example</a></sub></p>
 
+## What's new in 0.26.0
+
+This release updates the private dashboard, deployment examples and installer. The request filters, access rules and cooldowns are unchanged from 0.25.0.
+
+| Change | What it means for operators |
+| --- | --- |
+| [ORC Labs dashboard](https://orclabs.io/aegis/#tour) | A new sign-in screen, dark theme and responsive navigation bring the same controls to desktop and mobile. Updated charts distinguish request volume, rejections and alerts. |
+| Local assets | The executable includes the orca and shield artwork, icons and [Instrument Sans](licenses/Instrument-Sans-OFL.txt). The dashboard loads these files from its own address, even without internet access. |
+| [Caddy deployment](deploy/README.md#connect-caddy) | Both Linux archives now include [a Caddy example](deploy/caddy.conf) with forwarded client addresses, a loopback health check and a 1 MiB upload limit matching the Aegis default. The guided installer still expects Nginx. |
+| Verified downloads | The [installer](install.sh) uses the current GitHub repository and checks the 0.26.0 archive for your CPU. The refreshed guides include a configuration preview, a dashboard tour and [test results](#artex-and-decepticon-test-results). |
+
+### Upgrade from 0.25.0
+
+Keep your policy and dashboard token. Back up your executable, configuration and saved state. Verify the archive, run `--check-server` as the service user with your current settings, then install the binary and restart Aegis. A restart clears in-memory sessions and counters. Sign in again and verify normal traffic and protected routes.
+
+[Upgrade instructions and rollback](deploy/README.md#upgrade-to-0260) · [All changes since 0.25.0](https://github.com/Vurzumm/Aegis/compare/v0.25.0...v0.26.0)
+
 ## Install
 
-**[Aegis 0.26.0](https://github.com/Vurzumm/Aegis/releases/tag/v0.26.0)** brings the ORC Labs dashboard to desktop and mobile and adds a Caddy example. Already running Aegis? Follow the [upgrade and rollback guide](deploy/README.md#upgrade-to-0260) to keep your policy and credentials.
+Use the guided installer for a **new** Nginx installation. For an existing service, follow the [upgrade instructions](#upgrade-from-0250).
 
 | Linux download | Choose this for |
 | --- | --- |
@@ -124,7 +143,28 @@ Aegis checks the request, the route and recent activity. An agent name is a self
 | AntiFox Enrich and Norma WebFetch | Selected client labels match the framework or Norma rules. Legitimate clients can share the Norma label. [Check profile defaults](docs/OPERATIONS.md#tune-a-route-policy) before blocking it. |
 | Decepticon and other browser or API clients | Route permissions, allowed methods, input contracts, repeated failures and rate limits apply independently of the client name. |
 
-A request that complies with the configured policy can reach your app. Keep application authorization, input validation and updates in place. The [22-request comparison](#try-it-offline) measures policy behavior on synthetic traffic. It does not measure a detection rate for a specific agent.
+An earlier ARTEX indicator check blocked **36 of 36** labeled requests per run and allowed **all four** ordinary follow-ups. That check measured label matching. The separate replay below also includes unlabeled requests.
+
+### ARTEX and Decepticon test results
+
+We replayed **34 synthetic requests** to compare Aegis 0.25.0 with Ironmask Pro. The replay used four ARTEX indicators, one shared Norma label and browser and API patterns associated with Decepticon. Neither autonomous agent ran during this comparison. Those patterns can come from other clients too.
+
+With fresh counters, **Aegis stopped 17 of 34 requests** before they reached the app. **Ironmask Pro stopped 23 of 34** with content inspection enabled. Both forwarded all three ordinary requests.
+
+| Request group | Requests | Aegis stopped | Ironmask Pro stopped |
+| --- | ---: | ---: | ---: |
+| ARTEX indicators | 4 | 4 | 4 |
+| Shared Norma label | 1 | 1 | 1 |
+| Attempts to discover routes | 12 | 4 | 4 |
+| Requests missing required credentials | 7 | 7 | 7 |
+| Disallowed method | 1 | 1 | 1 |
+| Content inspection cases | 6 | 0 | 6 |
+| Ordinary requests | 3 | 0 | 0 |
+| **Total** | **34** | **17** | **23** |
+
+**What reached the app?** Eight requests for missing routes reached the app and returned 404 in both runs. Aegis also forwarded the six content cases. Application authorization and input validation remain essential. The seven credential refusals came from access policy, so they cannot establish detection of Decepticon.
+
+**Why did the repeat stop more requests?** An immediate Aegis replay stopped 25 and forwarded 9 because a cooldown was already active. The table uses fresh counters for both products. These counts describe this sample only. The [22-request example](#try-it-offline) tests a different rule and can be reproduced with the 0.26.0 release.
 
 ### Cybertron
 
@@ -142,4 +182,4 @@ The [Go entry point](main.go) starts the [proxy and dashboard API](internal/aegi
 
 For bug reports, include your platform, Aegis version, sanitized settings and expected behavior. Remove credentials and private traffic.
 
-[ORC Labs](https://orclabs.io/aegis/) · Maintained by [Vurzumm](https://github.com/Vurzumm) · [MIT license](LICENSE) · [Third-party notices](licenses/)
+[ORC Labs](https://orclabs.io/) · [Aegis website](https://orclabs.io/aegis/) · Maintained by [Vurzumm](https://github.com/Vurzumm) · [MIT license](LICENSE) · [Third-party notices](licenses/)

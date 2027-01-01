@@ -4,6 +4,8 @@ Start with [installation](../README.md#install) for a new site or [upgrading an 
 
 | I want to… | Read |
 | --- | --- |
+| Review changes in 0.26.0 | [Release highlights and upgrade steps](../README.md#whats-new-in-0260) |
+| Compare the ARTEX and Decepticon replay | [Results and limitations](../README.md#artex-and-decepticon-test-results) |
 | Protect a site against AI pentesting tools | [Defenses by tool](../README.md#defense-against-ai-pentesting-tools) |
 | Tune pacing and cooldowns on a public prefix | [Route activity](OPERATIONS.md#mixed-failures-on-a-public-route) |
 | Monitor web, host or database logs | [Live activity, incidents and alerts](MONITORING.md) |
