@@ -203,7 +203,7 @@ func (d *dashboard) sourceDirectory(w http.ResponseWriter, r *http.Request, body
 func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h := w.Header()
 	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+	h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
 	h.Set("X-Frame-Options", "DENY")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
@@ -251,6 +251,15 @@ func (d *dashboard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/dashboard.js":
 		h.Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = w.Write(web.JS)
+	case "/instrument-sans.woff2":
+		h.Set("Content-Type", "font/woff2")
+		_, _ = w.Write(web.Font)
+	case "/aegis.webp":
+		h.Set("Content-Type", "image/webp")
+		_, _ = w.Write(web.Artwork)
+	case "/orca.svg":
+		h.Set("Content-Type", "image/svg+xml")
+		_, _ = w.Write(web.Orca)
 	case "/api/login":
 		d.login(w, r)
 	case "/api/session":

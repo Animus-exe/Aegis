@@ -11,3 +11,12 @@ var CSS []byte
 
 //go:embed dashboard.js
 var JS []byte
+
+//go:embed instrument-sans.woff2
+var Font []byte
+
+//go:embed aegis.webp
+var Artwork []byte
+
+//go:embed orca.svg
+var Orca []byte

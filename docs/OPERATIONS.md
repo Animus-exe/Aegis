@@ -336,7 +336,7 @@ With `ai.action` set to `throttle` in enforce mode, local checks can apply pacin
 
 ## Apply changes
 
-For compatible policy changes on 0.25.0, [validate and reload the service](MONITORING.md#reload-and-health). The supplied service unit includes `ExecReload`. Older units may need an update. A binary upgrade or a change to startup flags requires a restart.
+For compatible policy changes on 0.26.0, [validate and reload the service](MONITORING.md#reload-and-health). The supplied service unit includes `ExecReload`. Older units may need an update. A binary upgrade or a change to startup flags requires a restart.
 
 [Compare your current and candidate policies](simulation.md) with synthetic visits first. Check newly forwarded requests for unintended access changes and newly blocked requests for interrupted workflows.
 

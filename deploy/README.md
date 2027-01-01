@@ -1,6 +1,6 @@
-# Run Aegis behind Nginx on Linux
+# Run Aegis behind Nginx or Caddy on Linux
 
-This guide assumes a fresh installation on one host with systemd, an existing Nginx HTTPS virtual host and an application listening on `127.0.0.1:8080`.
+The guided installation assumes a fresh installation on one host with systemd, an existing Nginx HTTPS virtual host and an application listening on `127.0.0.1:8080`.
 
 ```text
 Visitor → Nginx (HTTPS) → Aegis (127.0.0.1:8787) → application (127.0.0.1:8080)
@@ -9,6 +9,12 @@ Visitor → Nginx (HTTPS) → Aegis (127.0.0.1:8787) → application (127.0.0.1:
 Keep both backend ports private, including on IPv6. Use this layout only where local processes are trusted. Any process that can reach the proxy on loopback can supply the client address. The example assumes visitors connect directly to Nginx. If you use a CDN or load balancer, configure Nginx to trust client addresses only from that upstream network first.
 
 Both Linux packages include a [read-only Windows update exporter](../docs/OPERATIONS.md#windows-update-checks) under `deploy/`. For a Windows origin, copy the script to that host and run it there.
+
+## Connect Caddy
+
+For an existing Caddy site use the [Caddy example](caddy.conf) with the manual installation below. The guided installer runs an Nginx configuration check. Keep the existing HTTPS route in place until you have [verified Aegis locally](#verify-the-local-service).
+
+Use the same public hostname, private origin and loopback proxy address in both configurations. Check the body limits and client address handling in the example, especially behind a CDN. Validate the edited Caddy configuration before reloading it. Verify normal requests, authentication and the [cutover checks](#verify-the-cutover). To roll back, restore the previous upstream and reload Caddy.
 
 ## Guided installation
 
@@ -40,7 +46,7 @@ CGO_ENABLED=0 go build -trimpath -buildvcs=false -o aegis .
 sudo useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin aegis
 sudo install -d -m 0755 /opt/aegis/deploy
 sudo install -m 0755 aegis /opt/aegis/aegis
-sudo install -m 0644 deploy/nginx-location.conf deploy/nginx-location-http3.conf deploy/nginx-mtls.conf /opt/aegis/deploy/
+sudo install -m 0644 deploy/nginx-location.conf deploy/nginx-location-http3.conf deploy/nginx-mtls.conf deploy/caddy.conf /opt/aegis/deploy/
 sudo install -m 0644 deploy/aegis.service /etc/systemd/system/aegis.service
 sudo install -d -m 0750 -o root -g aegis /etc/aegis
 ```
@@ -59,7 +65,7 @@ For an existing installation, add `"sandboxFile": "/var/lib/aegis/sandbox.json"`
 
 Fresh guided installs use this mode automatically. For terminal-based setup, add `--file-key` to the installer. That option keeps credentials under server control and supports compatible endpoints. The dashboard shows the active provider but cannot change file-managed keys.
 
-For an existing installation, [back up the installed binary and configuration and upgrade Aegis](#upgrade-to-0250). Keep the previous key file protected for rollback. The fresh installer refuses to overwrite existing deployments.
+For an existing installation, [back up the installed binary and configuration and upgrade Aegis](#upgrade-to-0260). Keep the previous key file protected for rollback. The fresh installer refuses to overwrite existing deployments.
 
 1. Enable the [private dashboard](../docs/OPERATIONS.md#dashboard) with a dedicated generated token. Keep the dashboard off public routes. Anyone with dashboard access can replace or disconnect the provider in this mode.
 2. In the existing `ai` object, keep the action, budgets, route selection and review flags. Remove `keyFile`, `provider`, `model`, `endpoint`, `incidentModel` and `repositoryModel` if present. Add `"dashboardFile": "/var/lib/aegis/provider.json"`. Use a new file path outside the site and repository. Each process needs its own file.
@@ -276,18 +282,18 @@ These checks cover the configured access policy for clients whose requests pass 
 - Review `aegis_metrics` for unexpected refusals and upstream failures. Confirm history sync, budget and [traffic review status](../docs/OPERATIONS.md#verify-autonomous-protection). Keep the dashboard off public routes.
 - If you staged with `--observe`, use the [promotion steps](../docs/OPERATIONS.md#verify-autonomous-protection) once normal user journeys and proposed decisions look correct.
 
-## Upgrade to 0.25.0
+## Upgrade to 0.26.0
 
-The guided installer is for new installations. On an existing host, keep the current configuration and make a protected [rollback copy](#change-or-roll-back) of the binary, configuration, service overrides, Nginx files and incident history.
+Upgrading from 0.25.0 keeps the existing policy and dashboard credentials. The new dashboard assets ship in the binary. The guided installer is for new installations. On an existing host, keep the current configuration and make a protected [rollback copy](#change-or-roll-back) of the binary, configuration, service overrides, Nginx files and incident history.
 
-1. Download the [Linux archive for your CPU and SHA256SUMS](https://github.com/Animus-exe/Aegis/releases/tag/v0.25.0). In a new directory containing just those two files, run `sha256sum --check --ignore-missing SHA256SUMS`. Confirm the archive name and an `OK` result before extraction.
+1. Download the [Linux archive for your CPU and SHA256SUMS](https://github.com/Vurzumm/Aegis/releases/tag/v0.26.0). In a new directory containing just those two files, run `sha256sum --check --ignore-missing SHA256SUMS`. Confirm the archive name and an `OK` result before extraction.
 2. Back up the current service unit and any overrides. Preserve consistent copies of any incident history, dashboard settings, sandbox history and IP history in a private directory. Keep the existing service account and credentials.
 3. Review [mixed failures on public routes](../docs/OPERATIONS.md#mixed-failures-on-a-public-route). If `probing.action` and `accessProbing.action` both throttle, the combined rule takes effect automatically on enforcing public prefixes. To preview just this rule, set `"routeActivity":"observe"` on the relevant route. To disable it, use `"routeActivity":"off"`. Existing cookie settings stay unchanged.
 4. Run the extracted binary with `--version` and validate the intended configuration as the service user with `--check-server` and the same startup flags as the service. Install the verified binary at your current path. For a coordinated deployment, upgrade all incident history readers and writers before enabling new rules.
-5. Review changes to [aegis.service](aegis.service) before updating the installed unit. Preserve local overrides and run `sudo systemctl daemon-reload` after unit changes. The new `ExecReload` sends SIGHUP for [compatible configuration changes](../docs/MONITORING.md#reload-and-health). Restart the service to load the new binary, then [verify the cutover](#verify-the-cutover).
+5. Review changes to [aegis.service](aegis.service) before updating the installed unit. Preserve local overrides and run `sudo systemctl daemon-reload` after unit changes. The supplied `ExecReload` sends SIGHUP for [compatible configuration changes](../docs/MONITORING.md#reload-and-health). Restart the service to load the new binary, then [verify the cutover](#verify-the-cutover).
 6. Check [route metrics](../docs/MONITORING.md#review-route-activity) and your ordinary login, browsing and API workflows. [Logs-only monitoring](../docs/MONITORING.md#start-with-passive-logs) runs without a proxy listener. Keep any required inline proxy running.
 
-**Downgrade.** Restore the previous executable with its matching configuration, service unit and saved state. Older versions reject `routeActivity` even when set to `off` and can reject sandbox history with the new refusal reasons. Keep newer history separate. Validate the restored files before restarting.
+**Downgrade.** Restore the previous executable with its matching configuration, service unit and saved state. Versions before 0.25.0 reject `routeActivity` even when set to `off` and can reject sandbox history with the new refusal reasons. Keep newer history separate. Validate the restored files before restarting.
 
 If you are coming from a release before 0.21.0, review the [HTTP/3 include](#http3-listeners), [access denial limits](../docs/OPERATIONS.md#limit-repeated-access-denials) and [session caching](../docs/OPERATIONS.md#protect-application-sessions-from-caching). Keep a compatible configuration for rollback. Aegis 0.22.0 rejects the new `dashboard.sandboxFile`, `dashboard.decoyFile`, `agentCanary.directories` and `agentCanary.decoys` settings. Restore the matching configuration when rolling back.
 

@@ -130,7 +130,15 @@
       if (passive && key === "rejected") continue;
       const points = samples.map((s, i) => x(i) + "," + y(s[key])).join(" ");
       if (key === "requests") {
-        draw("polygon", {points: x(0) + "," + bottom + " " + points + " " + right + "," + bottom, fill: color, opacity: ".08"});
+        const gradient = draw("linearGradient", {id: "traffic-fill", x1: "0", y1: "0", x2: "0", y2: "1"});
+        for (const [offset, opacity] of [["0%", ".32"], ["100%", ".015"]]) {
+          const stop = document.createElementNS(svg.namespaceURI, "stop");
+          stop.setAttribute("offset", offset);
+          stop.setAttribute("stop-color", color);
+          stop.setAttribute("stop-opacity", opacity);
+          gradient.append(stop);
+        }
+        draw("polygon", {points: x(0) + "," + bottom + " " + points + " " + right + "," + bottom, fill: "url(#traffic-fill)"});
       }
       draw("polyline", {points, stroke: color, "stroke-width": 2, fill: "none", "stroke-linejoin": "round"});
       draw("circle", {cx: right, cy: y(recent[key]), r: 3, fill: color});
@@ -2236,7 +2244,7 @@
         rect.setAttribute("y", y);
         rect.setAttribute("width", 30);
         rect.setAttribute("height", h);
-        rect.setAttribute("fill", ["#148976","#d69228","#b94a35"][level]);
+        rect.setAttribute("fill", ["var(--teal)", "var(--amber)", "var(--rust)"][level]);
         svg.append(rect);
       });
       bucket.append(svg, element("small", i === 15 ? "Now" : time));
