@@ -11,28 +11,42 @@
   <a href="https://orclabs.io/">ORC Labs ↗</a>
 </p>
 
-**Aegis is a reverse proxy that runs on your server.** It limits repeated probes, checks access to private routes and caps the work that busy endpoints can send to your app. Open the private dashboard to see which requests reached the app, which rule intervened and when a restriction ends.
+**Aegis protects websites and APIs from automated probing, unauthorized requests and traffic spikes.** Run it as a reverse proxy to enforce rules before requests reach your app, or [start with existing logs](docs/MONITORING.md#start-with-passive-logs) to investigate activity without changing how you serve traffic.
 
-One Go binary includes the proxy and dashboard. Local rules work without an account or an AI key. To start without changing your traffic path, [follow existing logs](docs/MONITORING.md#start-with-passive-logs).
-
-[![Aegis security overview with 487 sample requests, 465 forwarded, 22 rejected and a five-minute traffic chart](docs/images/overview.png)](docs/images/overview.png)
-
-<p align="center"><sub>Sample traffic and model responses · <a href="https://orclabs.io/aegis/#demo">Replay the 22-request example</a></sub></p>
+One Go binary includes the proxy, local protection rules and private dashboard. AI review is optional.
 
 ## What's new in 0.26.0
 
-This release updates the private dashboard, deployment examples and installer. The request filters, access rules and cooldowns are unchanged from 0.25.0.
+**Aegis now ships with a [Caddy deployment example](deploy/README.md#connect-caddy) alongside Nginx.** Both Linux packages include client address forwarding, a health check for the local proxy and a 1 MiB request limit aligned with the Aegis default. The [installer](install.sh) verifies the package for your CPU. The [upgrade guide](deploy/README.md#upgrade-to-0260) covers configuration checks, cutover and rollback.
 
-| Change | What it means for operators |
+**How much probing reaches the app?** In the [22-request comparison](#try-it-offline), separate limits let all 22 requests through. The combined rule identified a pattern across missing pages, denied requests and disallowed methods. Aegis stopped four early retries, then let the final request through after the cooldown.
+
+### Protection included in this release
+
+| Protection | How it works |
 | --- | --- |
-| [ORC Labs dashboard](https://orclabs.io/aegis/#tour) | A new sign-in screen, dark theme and responsive navigation bring the same controls to desktop and mobile. Updated charts distinguish request volume, rejections and alerts. |
-| Local assets | The executable includes the orca and shield artwork, icons and [Instrument Sans](licenses/Instrument-Sans-OFL.txt). The dashboard loads these files from its own address, even without internet access. |
-| [Caddy deployment](deploy/README.md#connect-caddy) | Both Linux archives now include [a Caddy example](deploy/caddy.conf) with forwarded client addresses, a loopback health check and a 1 MiB upload limit matching the Aegis default. The guided installer still expects Nginx. |
-| Verified downloads | The [installer](install.sh) uses the current GitHub repository and checks the 0.26.0 archive for your CPU. The refreshed guides include a configuration preview, a dashboard tour and [test results](#artex-and-decepticon-test-results). |
+| [Adaptive route limits](docs/OPERATIONS.md#mixed-failures-on-a-public-route) | Aegis counts distinct failures on each public route. A qualifying pattern starts with a warning, then a two-second wait. Repeated early retries can trigger a 15-second cooldown. The client receives HTTP 429 with `Retry-After`. |
+| [Visitors on shared networks](docs/MONITORING.md#review-route-activity) | Where signed visits are enabled, Aegis can pace one visitor before a shared address hits its limit. A returning visitor with a recent success and no qualifying failures can continue during that rule’s shared cooldown. |
+| [ARTEX indicators and Cybertron](#defense-against-ai-pentesting-tools) | The starter blocks known client labels and headers. Optional decoys keep reserved paths away from the app. Guarded mode can slow repeated probing even when a client never visits a decoy. |
+| [Private routes and API contracts](deploy/README.md#strict-route-policy) | Require gateway credentials, limit each credential to permitted methods and validate path segments, query fields and JSON fields before forwarding. |
+| [Bulk reading and expensive requests](docs/OPERATIONS.md#reading-limits) | Pace rapid collection of successful HTML responses. Set [shared request budgets and concurrency limits](docs/OPERATIONS.md#tune-a-route-policy) across related endpoints such as search and export. |
+| [Session protection](docs/OPERATIONS.md#protect-application-sessions-from-caching) | Keep personalized responses and access denials out of shared caches when session protection is enabled. |
+
+### Detect, investigate and respond
+
+- **Follow activity across services.** [Live activity](docs/MONITORING.md#working-with-live-events) connects web requests, network events, SSH, Windows logons and database audit events. Enable [30-day local history](docs/MONITORING.md#save-and-search-30-days-of-ip-history) to investigate returning sources.
+- **Prioritize incidents.** Review repeated login failures, suspected database exports and changes from [learned baselines](docs/INTELLIGENCE.md#understand-the-baseline). Record false positives, share [incident history](docs/COORDINATION.md) between instances and send [high-severity alerts](docs/MONITORING.md#high-severity-alerts) to Slack, Discord or Telegram.
+- **Preview changes before enforcement.** Compare policies [offline](#try-it-offline), monitor individual [public routes](docs/MONITORING.md#monitor-inline), or measure projected blocks over 24 hours or seven days in [Sandbox](#sandbox-mode). Sandbox forwards real traffic, including permitted writes.
+- **Keep control of automated decisions.** Optional [AI reviewers](docs/AGENTS-GUIDE.md) assess traffic, incidents and repository findings. Only traffic recommendations can restrict requests, and local checks must approve each action. [Site checks](#site-checks) also cover imported reports and Windows update status.
+- **Change policy without restarting.** Aegis [validates compatible reloads](docs/MONITORING.md#reload-and-health) and keeps the active policy if validation fails. Binary upgrades still require a restart.
+
+### Protection test results
+
+In the [34-request ARTEX and Decepticon replay](#artex-and-decepticon-test-results), Aegis stopped **all five client indicators** and allowed **all three ordinary requests**. With fresh counters, Aegis stopped 17 requests and Ironmask Pro stopped 23. The difference was six content cases stopped by Pro’s inspection engine. The test used synthetic requests, and neither agent ran autonomously.
 
 ### Upgrade from 0.25.0
 
-Keep your policy and dashboard token. Back up your executable, configuration and saved state. Verify the archive, run `--check-server` as the service user with your current settings, then install the binary and restart Aegis. A restart clears in-memory sessions and counters. Sign in again and verify normal traffic and protected routes.
+The [0.25.0 release](https://github.com/Vurzumm/Aegis/releases/tag/v0.25.0) introduced combined route limits and live monitoring. Version 0.26.0 keeps those rules, your policy and your dashboard token. Back up your executable, configuration and saved state. Verify the archive, run `--check-server` as the service user with your current settings, then install the binary and restart Aegis. A restart clears in-memory sessions and counters. Sign in again and verify normal traffic and protected routes.
 
 [Upgrade instructions and rollback](deploy/README.md#upgrade-to-0260) · [All changes since 0.25.0](https://github.com/Vurzumm/Aegis/compare/v0.25.0...v0.26.0)
 
@@ -92,7 +106,11 @@ On request 16, Aegis recognizes a pattern across missing paths, denied requests 
 
 ## Dashboard
 
-The ORC Labs console serves its own fonts, icons and artwork from the binary. Keep port `8788` on loopback. For the guided installation, open a tunnel from your workstation and leave it running.
+[![Aegis security overview with 487 sample requests, 465 forwarded, 22 rejected and a five-minute traffic chart](docs/images/overview.png)](docs/images/overview.png)
+
+<p align="center"><sub>Sample traffic and model responses · <a href="https://orclabs.io/aegis/#demo">Replay the 22-request example</a></sub></p>
+
+The dashboard loads its assets locally. Keep port `8788` on loopback. For the guided installation, open a tunnel from your workstation and leave it running.
 
 ```sh
 ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8788:127.0.0.1:8788 user@your-server
